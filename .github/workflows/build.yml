@@ -41,11 +41,14 @@ jobs:
           KEY_B64: ${{ secrets.BB_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEY_B64" ]; then
-            echo "::error::Secret BB_KEYSTORE_BASE64 fehlt. Ohne festen Schlüssel kann sich die App nicht selbst aktualisieren. Siehe README → Automatische Updates."
-            exit 1
+            # Ohne Schlüssel nur Probe-Bau (prüft, ob alles kompiliert) – aber nichts veröffentlichen
+            echo "::warning::Secret BB_KEYSTORE_BASE64 fehlt – es wird nur geprüft, ob die App baut. Veröffentlicht wird erst mit Schlüssel (siehe README)."
+            echo "HAS_KEY=false" >> "$GITHUB_ENV"
+            exit 0
           fi
           mkdir -p signing
           echo "$KEY_B64" | base64 -d > signing/bonusbuddy.jks
+          echo "HAS_KEY=true" >> "$GITHUB_ENV"
 
       - name: Bauen
         env:
@@ -76,7 +79,7 @@ jobs:
           fi
 
       - name: Testversion veröffentlichen
-        if: env.IS_TAG != 'true'
+        if: env.IS_TAG != 'true' && env.HAS_KEY == 'true'
         run: |
           CODE=$((1000 + GITHUB_RUN_NUMBER))
           cp app/build/outputs/apk/probe/release/app-probe-release.apk BonusBuddy-Test.apk
@@ -92,7 +95,7 @@ jobs:
             BonusBuddy-Test.apk update-test.json
 
       - name: Release veröffentlichen
-        if: env.IS_TAG == 'true'
+        if: env.IS_TAG == 'true' && env.HAS_KEY == 'true'
         run: |
           TAG=${GITHUB_REF_NAME}
           CODE=$(grep -E '^\s*versionCode = [0-9]+' app/build.gradle.kts | head -1 | grep -oE '[0-9]+')
