@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BonusBuddy: zwinkernde Kundenkarte mit Stern und gelbem Orbit -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+  <group android:pivotX="54" android:pivotY="55" android:scaleX="0.82" android:scaleY="0.82">
+    <!-- hintere Karte -->
+    <group android:pivotX="54" android:pivotY="56" android:rotation="-15">
+      <path android:fillColor="#7B36D6" android:pathData="M37,34 h34 a7,7 0 0 1 7,7 v17 a7,7 0 0 1 -7,7 h-34 a7,7 0 0 1 -7,-7 v-17 a7,7 0 0 1 7,-7 z"/>
+      <path android:fillColor="#9A63F2" android:fillAlpha="0.6" android:pathData="M30,40 h48 v6 h-48 z"/>
+    </group>
+    <!-- gelber Orbit hinter der Karte -->
+    <path android:fillColor="#F7A313" android:pathData="M30,64 C22,80 30,90 36,92 C30,86 29,76 37,66 Z"/>
+    <!-- gelber Orbit vor der Karte -->
+    <path android:fillColor="#FAB01C" android:pathData="M31,70 C30,86 48,93 68,88 C78,85 85,79 87,74 C83,80 75,84 66,85 C50,88 38,84 38,70 Z"/>
+    <!-- vordere Karte -->
+    <path android:fillColor="#7A33DE" android:pathData="M40,45 h36 a7,7 0 0 1 7,7 v20 a7,7 0 0 1 -7,7 h-36 a7,7 0 0 1 -7,-7 v-20 a7,7 0 0 1 7,-7 z"/>
+    <path android:fillColor="#9A63F2" android:fillAlpha="0.5" android:pathData="M40,45 h36 v8 h-36 z"/>
+    <!-- Magnetstreifen -->
+    <path android:fillColor="#9A63F2" android:fillAlpha="0.65" android:pathData="M42.5,68 h22.0 a2.5,2.5 0 0 1 2.5,2.5 v0.0 a2.5,2.5 0 0 1 -2.5,2.5 h-22.0 a2.5,2.5 0 0 1 -2.5,-2.5 v-0.0 a2.5,2.5 0 0 1 2.5,-2.5 z"/>
+    <!-- Auge -->
+    <path android:fillColor="#FFFFFF" android:pathData="M48.4,60 a2.6,3.6 0 1 0 5.2,0 a2.6,3.6 0 1 0 -5.2,0 z"/>
+    <!-- Zwinkern -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M60,59 q3,-3 6,0"/>
+    <!-- Lächeln -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M51,64.5 q4,4 8,0"/>
+    <!-- Stern-Badge -->
+    <path android:fillColor="#FBB724" android:pathData="M69,74 a10,10 0 1 0 20,0 a10,10 0 1 0 -20,0 z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M79,68.4 l1.8,3.7 l4,0.6 l-2.9,2.8 l0.7,4 l-3.6,-1.9 l-3.6,1.9 l0.7,-4 l-2.9,-2.8 l4,-0.6 z"/>
+    <!-- Funkel-Striche -->
+    <group>
+      <path android:strokeColor="#FBB724" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M84,35 L86,29"/>
+      <path android:strokeColor="#FBB724" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M90,39 L94,34"/>
+      <path android:strokeColor="#FBB724" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M92,46 L98,45"/>
+    </group>
+  </group>
+</vector>

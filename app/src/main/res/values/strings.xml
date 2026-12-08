@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BonusBuddy</string>
+    <string name="widget_empty">Noch keine Karten – tippe hier, um BonusBuddy zu öffnen.</string>
+    <string name="widget_description">Deine Lieblingskarten mit einem Tipp</string>
+</resources>

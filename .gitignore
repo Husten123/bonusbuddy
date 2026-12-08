@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Signaturschlüssel NIE ins öffentliche Repo – liegt als GitHub-Secret vor
+signing/*.jks
+signing/*.txt

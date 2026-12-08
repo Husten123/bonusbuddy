@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Testversion: eigener Name, damit man sie auf dem Startbildschirm unterscheidet -->
+    <string name="app_name">BonusBuddy Test</string>
+    <string name="widget_empty">Noch keine Karten – tippe hier, um BonusBuddy Test zu öffnen.</string>
+    <string name="widget_description">BonusBuddy Test: deine Lieblingskarten</string>
+</resources>
