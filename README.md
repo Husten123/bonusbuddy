@@ -10,7 +10,7 @@ Alle Kundenkarten und Händler-Apps (PAYBACK, EDEKA, dm, Fressnapf …) an einem
 Der Code liegt in **github.com/Husten123/bonusbuddy**. GitHub baut die App selbst (`.github/workflows/build.yml`):
 
 - **Jeder Push auf `main`** → neue **Testversion** („BonusBuddy Test“) unter dem Vorab-Release `test`.
-- **Jeder Tag `v…`** (z. B. `v0.12.0`) → neue **normale Version** als neuestes Release.
+- **Neue `versionName`** in `app/build.gradle.kts` (z. B. `0.12.0`), für die es noch kein Release `v0.12.0` gibt → zusätzlich neue **normale Version** als neuestes Release.
 
 Die App fragt beim Start (höchstens alle 6 Stunden) `update.json` bzw. `update-test.json` ab und bietet das Update an. Manuell: Einstellungen → App-Update → „Jetzt nach Updates suchen“. Android fragt vor jeder Installation nach; beim ersten Mal muss „Apps aus dieser Quelle installieren“ erlaubt werden.
 

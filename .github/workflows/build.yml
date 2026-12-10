@@ -1,7 +1,8 @@
 # Baut BonusBuddy automatisch und veröffentlicht die APKs auf GitHub.
 #
-#  • Jeder Push auf „main“  → neue Testversion („BonusBuddy Test“) als Vorabversion „test“
-#  • Tag „v0.12.0“ usw.     → neue normale Version („BonusBuddy“) als neuestes Release
+#  • Jeder Push auf „main“ → neue Testversion („BonusBuddy Test“) als Vorabversion „test“
+#  • Steht in app/build.gradle.kts eine neue versionName (z. B. 0.12.0), für die es noch kein
+#    Release „v0.12.0“ gibt → zusätzlich neue normale Version („BonusBuddy“) als neuestes Release
 #
 # Die Apps prüfen beim Start update.json bzw. update-test.json und bieten das Update an.
 name: APK bauen
@@ -9,7 +10,6 @@ name: APK bauen
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,6 @@ jobs:
     env:
       REPO: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,18 +49,25 @@ jobs:
           echo "$KEY_B64" | base64 -d > signing/bonusbuddy.jks
           echo "HAS_KEY=true" >> "$GITHUB_ENV"
 
+      - name: Neue Version?
+        run: |
+          NAME=$(grep -E '^\s*versionName = "' app/build.gradle.kts | head -1 | sed -E 's/.*"(.*)".*/\1/')
+          echo "VERSION_NAME=$NAME" >> "$GITHUB_ENV"
+          if gh release view "v$NAME" >/dev/null 2>&1; then
+            echo "NEW_RELEASE=false" >> "$GITHUB_ENV"
+          else
+            echo "NEW_RELEASE=true" >> "$GITHUB_ENV"
+          fi
+
       - name: Bauen
         env:
           BB_STORE_PASSWORD: ${{ secrets.BB_STORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ "$IS_TAG" = "true" ]; then
-            TASKS="assembleNormalRelease assembleProbeRelease"
-          else
-            export BB_TEST_CODE=$((1000 + GITHUB_RUN_NUMBER))
-            export BB_TEST_NAME=$GITHUB_RUN_NUMBER
-            TASKS="assembleProbeRelease"
-          fi
+          export BB_TEST_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          export BB_TEST_NAME=$GITHUB_RUN_NUMBER
+          TASKS="assembleProbeRelease"
+          [ "$NEW_RELEASE" = "true" ] && TASKS="assembleNormalRelease assembleProbeRelease"
           set +e
           ./gradlew $TASKS --stacktrace 2>&1 | tee build.log
           STATUS=${PIPESTATUS[0]}
@@ -79,7 +85,7 @@ jobs:
           fi
 
       - name: Testversion veröffentlichen
-        if: env.IS_TAG != 'true' && env.HAS_KEY == 'true'
+        if: env.HAS_KEY == 'true'
         run: |
           CODE=$((1000 + GITHUB_RUN_NUMBER))
           cp app/build/outputs/apk/probe/release/app-probe-release.apk BonusBuddy-Test.apk
@@ -95,18 +101,15 @@ jobs:
             BonusBuddy-Test.apk update-test.json
 
       - name: Release veröffentlichen
-        if: env.IS_TAG == 'true' && env.HAS_KEY == 'true'
+        if: env.NEW_RELEASE == 'true' && env.HAS_KEY == 'true'
         run: |
-          TAG=${GITHUB_REF_NAME}
+          TAG="v$VERSION_NAME"
           CODE=$(grep -E '^\s*versionCode = [0-9]+' app/build.gradle.kts | head -1 | grep -oE '[0-9]+')
-          NAME=$(grep -E '^\s*versionName = "' app/build.gradle.kts | head -1 | sed -E 's/.*"(.*)".*/\1/')
           cp app/build/outputs/apk/normal/release/app-normal-release.apk BonusBuddy.apk
-          cp app/build/outputs/apk/probe/release/app-probe-release.apk BonusBuddy-Test.apk
-          NOTES=$(git tag -l --format='%(contents)' "$TAG" | head -c 1500)
-          [ -z "$NOTES" ] && NOTES=$(git log -1 --pretty=%B | head -c 1500)
-          jq -n --argjson code "$CODE" --arg name "$NAME" \
+          NOTES=$(git log -1 --pretty=%B | head -c 1500)
+          jq -n --argjson code "$CODE" --arg name "$VERSION_NAME" \
                 --arg apk "https://github.com/$REPO/releases/download/$TAG/BonusBuddy.apk" \
                 --arg notes "$NOTES" \
                 '{versionCode:$code, versionName:$name, apk:$apk, notes:$notes}' > update.json
-          gh release create "$TAG" --latest --title "BonusBuddy $NAME" --notes "$NOTES" \
+          gh release create "$TAG" --latest --target "$GITHUB_SHA" --title "BonusBuddy $VERSION_NAME" --notes "$NOTES" \
             BonusBuddy.apk BonusBuddy-Test.apk update.json
