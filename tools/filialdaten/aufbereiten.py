@@ -14,7 +14,7 @@ ANDERE = {"restaurant", "fast_food", "cafe", "ice_cream", "fuel", "pharmacy", "c
 OHNE = {"vacant", "no", "car", "funeral_directors", "massage", "tattoo", "trade", "medical_supply", "estate_agent", "rental",
         "tool_hire", "storage_rental", "truck", "caravan", "boat", "gas", "energy", "car_parts", "outpost", "ticket", "bookmaker",
         "lottery", "pawnbroker", "money_lender", "locksmith", "security", "window_blind", "doors", "fireplace", "swimming_pool",
-        "groundskeeping", "motorcycle", "pottery"}
+        "groundskeeping", "pottery"}
 
 sauber = lambda s: " ".join((s or "").replace("\n", " ").replace("\t", " ").split())
 
