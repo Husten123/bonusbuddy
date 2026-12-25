@@ -1,0 +1,35 @@
+alt: Performing Streamed Install
+Success versionCode=1010 versionName=0.13.0-test.10
+
+== Erster Start
+Willkommen bei BonusBuddy | Alle Kundenkarten und Bonus-Apps an einem Ort. Scanne deine Karten mit der Kamera, übernimm sie aus Screenshots oder verknüpfe installierte Bonus-Apps.
+
+Deine Karten bleiben auf deinem Handy – ohne Konto, ohne Cloud. | Los geht's
+
+== Update angeboten?
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test.10). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+Tippe Aktualisieren: True
+Android-Rückfrage bestätigt
+danach: versionCode=1011 versionName=0.13.0-test.11
+
+== Nach dem Update
+Speichere deine Kundenkarten oder füge Verknüpfungen zu Bonus-Apps hinzu.
+
+Tippe dazu auf +. | BonusBuddy | Ansicht | Einstellungen | Karte hinzufügen
+
+normal: Performing Streamed Install
+Success versionCode=17 versionName=0.13.0
+
+== Normale App
+Willkommen bei BonusBuddy | Alle Kundenkarten und Bonus-Apps an einem Ort. Scanne deine Karten mit der Kamera, übernimm sie aus Screenshots oder verknüpfe installierte Bonus-Apps.
+
+Deine Karten bleiben auf deinem Handy – ohne Konto, ohne Cloud. | Los geht's
+
+beide installiert: package:de.privat.kartenfach package:de.privat.kartenfach.test 
+
+== Abstürze
+keine
