@@ -108,7 +108,9 @@ import de.privat.kartenfach.data.TYPE_CODE
 import de.privat.kartenfach.data.formatDate
 import de.privat.kartenfach.data.isArchived
 import de.privat.kartenfach.data.parseDate
-import de.privat.kartenfach.location.LocationHelper
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.privat.kartenfach.location.Freigabe
+import de.privat.kartenfach.location.Ortung
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -148,6 +150,8 @@ fun EditCardScreen(
     var imagePath by rememberSaveable { mutableStateOf<String?>(null) }
     var favorite by rememberSaveable { mutableStateOf(false) }
     var poiType by rememberSaveable { mutableStateOf<String?>(null) }
+    var storeQuery by rememberSaveable { mutableStateOf("") }
+    var filialInfo by remember { mutableStateOf("") }
     var autoLinkTried by rememberSaveable { mutableStateOf(!isNew) }
 
     val places = remember { mutableStateListOf<Place>() }
@@ -204,6 +208,7 @@ fun EditCardScreen(
                 imagePath = card.imagePath
                 favorite = card.favorite
                 poiType = card.poiType
+                storeQuery = card.storeQuery.orEmpty()
                 loaded = true
             }
             if (!placesLoaded) {
@@ -212,6 +217,13 @@ fun EditCardScreen(
                 placesLoaded = true
             }
         }
+    }
+
+    // Vorschau: Welche Filialen gehören zu dieser Karte? (kurz warten, solange getippt wird)
+    val filialdaten by vm.daten.collectAsStateWithLifecycle()
+    LaunchedEffect(storeName, packageName, poiType, storeQuery, filialdaten) {
+        kotlinx.coroutines.delay(300)
+        filialInfo = vm.filialVorschau(storeName, packageName, poiType, storeQuery)
     }
 
     // Neue Karte: passende App suchen → Logo + Farbe automatisch
@@ -343,6 +355,7 @@ fun EditCardScreen(
                 imagePath = if (isAppLink || isTotp || renderable) null else imagePath,
                 totpSecret = if (isTotp) totpSecret.trim() else null,
                 poiType = poiType,
+                storeQuery = storeQuery.trim().ifEmpty { null },
             ),
             manualPlaces = places.toList(),
         ) { onDone() }
@@ -662,11 +675,29 @@ fun EditCardScreen(
                 }
             }
 
-            // --- Filialstandorte ---
-            Section("Filialstandorte") {
-                Hint("Für Standortvorschläge: BonusBuddy schlägt die Karte vor, wenn du in der Nähe einer gespeicherten Filiale bist.")
-                if (places.isEmpty()) {
-                    Text("Du hast noch keine Filialstandorte gespeichert.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // --- Filialen ---
+            Section("Filialen") {
+                Hint("Bist du in der Nähe einer dieser Filialen, steht die Karte oben auf der Startseite.")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(null to "Geschäft", POI_RAILWAY to "Bahnhöfe", POI_FUEL to "Tankstellen")
+                        .forEachIndexed { i, (type, label) ->
+                            SegmentedButton(
+                                selected = poiType == type,
+                                onClick = { poiType = type },
+                                shape = SegmentedButtonDefaults.itemShape(index = i, count = 3),
+                            ) { Text(label, fontSize = 12.sp) }
+                        }
+                }
+                if (filialInfo.isNotBlank()) Text(filialInfo, fontSize = 14.sp)
+                if (poiType == null) {
+                    OutlinedTextField(
+                        value = storeQuery,
+                        onValueChange = { storeQuery = it },
+                        label = { Text("Name am Laden (nur wenn nötig)") },
+                        placeholder = { Text("z. B. Lidl oder Takko, KiK") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 places.forEachIndexed { index, p ->
                     SettingRow(
@@ -682,32 +713,6 @@ fun EditCardScreen(
                     Icon(Icons.Filled.AddLocation, contentDescription = null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Filialstandort hinzufügen")
-                }
-            }
-
-            Section("Standortvorschlag") {
-                Text(
-                    "Wann soll diese Karte unter „In der Nähe“ vorgeschlagen werden?",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(null to "Markenname", POI_RAILWAY to "Bahnhöfe", POI_FUEL to "Tankstellen")
-                        .forEachIndexed { i, (type, label) ->
-                            SegmentedButton(
-                                selected = poiType == type,
-                                onClick = { poiType = type },
-                                shape = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                            ) { Text(label, fontSize = 12.sp) }
-                        }
-                }
-                if (poiType != null) {
-                    Text(
-                        "Diese Karte wird an jedem " + (if (poiType == POI_RAILWAY) "Bahnhof" else "Tankstelle") +
-                            " in der Nähe vorgeschlagen – unabhängig vom Namen. Lade dazu dein Bundesland herunter.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
@@ -836,7 +841,7 @@ private fun PlaceDialog(defaultName: String, onSave: (Place) -> Unit, onDismiss:
     fun fillCurrent() {
         scope.launch {
             info = "Standort wird ermittelt …"
-            val loc = LocationHelper.current(context, maxAgeMs = 30_000)
+            val loc = Ortung.aktuell(context, maxAlterMs = 30_000)
             if (loc == null) {
                 info = "Standort momentan nicht verfügbar."
             } else {
@@ -858,7 +863,7 @@ private fun PlaceDialog(defaultName: String, onSave: (Place) -> Unit, onDismiss:
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Filialname") }, singleLine = true)
                 FilledTonalButton(onClick = {
-                    if (LocationHelper.hasPermission(context)) fillCurrent()
+                    if (Ortung.freigabe(context) != Freigabe.KEINE) fillCurrent()
                     else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }) { Text("Aktuellen Standort übernehmen") }
                 OutlinedTextField(

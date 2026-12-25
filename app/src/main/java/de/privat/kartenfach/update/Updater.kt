@@ -20,8 +20,8 @@ import java.net.URL
 /**
  * Selbst-Update über GitHub (Husten123/bonusbuddy).
  *
- *  • Normale App:  neuestes Release        → releases/latest/download/update.json
- *  • Testversion:  Vorabversion „test“      → releases/download/test/update-test.json
+ *  • Normale App:  update.json       (neuestes Release oder Branch „apk“)
+ *  • Testversion:  update-test.json  (Vorabversion „test“ oder Branch „apk“)
  *
  * update.json: {"versionCode":16,"versionName":"0.12.0","apk":"https://…/BonusBuddy.apk","notes":"…"}
  * Die APK wird heruntergeladen und über den Android-Paketinstaller installiert (Android fragt nach).
@@ -37,9 +37,15 @@ object Updater {
 
     val isTestChannel: Boolean get() = BuildConfig.FLAVOR == "probe"
 
-    private val manifestUrl: String
-        get() = if (isTestChannel) "https://github.com/$REPO/releases/download/test/update-test.json"
-        else "https://github.com/$REPO/releases/latest/download/update.json"
+    /** Zwei Ablagen auf GitHub: die Releases und der Branch „apk“. Es gewinnt die neueste Version. */
+    private val manifestUrls: List<String>
+        get() = if (isTestChannel) listOf(
+            "https://github.com/$REPO/releases/download/test/update-test.json",
+            "https://raw.githubusercontent.com/$REPO/apk/update-test.json",
+        ) else listOf(
+            "https://github.com/$REPO/releases/latest/download/update.json",
+            "https://raw.githubusercontent.com/$REPO/apk/update.json",
+        )
 
     val releasesPage = "https://github.com/$REPO/releases"
 
@@ -72,21 +78,33 @@ object Updater {
 
     /** Fragt GitHub nach der neuesten Version. */
     suspend fun check(): Check = withContext(Dispatchers.IO) {
-        try {
-            val conn = open(manifestUrl)
-            val code = conn.responseCode
-            if (code == 404) return@withContext Check.Failed("Auf GitHub gibt es noch keine Version für diesen Kanal.")
-            if (code !in 200..299) return@withContext Check.Failed("GitHub antwortet nicht (HTTP $code).")
-            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val release = Release(
-                versionCode = json.getInt("versionCode"),
-                versionName = json.optString("versionName"),
-                apkUrl = json.getString("apk"),
-                notes = json.optString("notes").trim(),
-            )
-            if (release.versionCode > BuildConfig.VERSION_CODE) Check.Available(release) else Check.UpToDate
-        } catch (e: Exception) {
-            Check.Failed("Keine Verbindung zu GitHub.")
+        val gefunden = mutableListOf<Release>()
+        var erreichbar = false
+        for (url in manifestUrls) {
+            try {
+                val conn = open(url)
+                val code = conn.responseCode
+                if (code == 404) { erreichbar = true; continue }
+                if (code !in 200..299) continue
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                erreichbar = true
+                gefunden += Release(
+                    versionCode = json.getInt("versionCode"),
+                    versionName = json.optString("versionName"),
+                    apkUrl = json.getString("apk"),
+                    notes = json.optString("notes").trim(),
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // nächste Ablage versuchen
+            }
+        }
+        val neu = gefunden.maxByOrNull { it.versionCode }
+        when {
+            neu != null && neu.versionCode > BuildConfig.VERSION_CODE -> Check.Available(neu)
+            erreichbar -> Check.UpToDate
+            else -> Check.Failed("Keine Verbindung zu GitHub.")
         }
     }
 

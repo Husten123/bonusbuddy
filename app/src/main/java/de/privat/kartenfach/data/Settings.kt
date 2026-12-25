@@ -36,9 +36,7 @@ data class Settings(
     /** Kassenfokus: volle Helligkeit + Display bleibt an, wenn ein Code gezeigt wird */
     val checkoutFocus: Boolean = true,
     val locationEnabled: Boolean = false,
-    val radiusMeters: Int = 200,
-    /** Optionale Online-Filialsuche über OpenStreetMap */
-    val osmEnabled: Boolean = false,
+    val radiusMeters: Int = 300,
     val welcomeDone: Boolean = false,
     /** Erster Tipp auf eine Karte zeigt sofort den Code (statt sie im Kartenstapel erst aufzuklappen) */
     val quickOpen: Boolean = true,
@@ -61,17 +59,6 @@ class SettingsStore private constructor(context: Context) {
         _state.value = next
     }
 
-    // OSM-Suche: wann und wo zuletzt gesucht wurde
-    var osmLastTime: Long
-        get() = prefs.getLong("osmLastTime", 0)
-        set(v) = prefs.edit().putLong("osmLastTime", v).apply()
-    var osmLastTry: Long
-        get() = prefs.getLong("osmLastTry", 0)
-        set(v) = prefs.edit().putLong("osmLastTry", v).apply()
-    var osmArea: String
-        get() = prefs.getString("osmArea", "") ?: ""
-        set(v) = prefs.edit().putString("osmArea", v).apply()
-
     private fun read(): Settings {
         val d = Settings()
         val sections = prefs.getString("sections", null)?.let { raw ->
@@ -92,8 +79,9 @@ class SettingsStore private constructor(context: Context) {
                 .mapNotNull { n -> SectionKey.entries.firstOrNull { it.name == n } }.toSet(),
             checkoutFocus = prefs.getBoolean("checkoutFocus", d.checkoutFocus),
             locationEnabled = prefs.getBoolean("locationEnabled", d.locationEnabled),
-            radiusMeters = prefs.getInt("radius", d.radiusMeters),
-            osmEnabled = prefs.getBoolean("osmEnabled", d.osmEnabled),
+            // Bis 0.12 war 200 m voreingestellt – zu knapp für große Märkte; wer nichts geändert hat, bekommt 300 m
+            radiusMeters = prefs.getInt("radius", d.radiusMeters)
+                .let { if (it == 200 && !prefs.getBoolean("radius300", false)) d.radiusMeters else it },
             welcomeDone = prefs.getBoolean("welcomeDone", d.welcomeDone),
             quickOpen = prefs.getBoolean("quickOpen", d.quickOpen),
         )
@@ -109,7 +97,7 @@ class SettingsStore private constructor(context: Context) {
             .putBoolean("checkoutFocus", s.checkoutFocus)
             .putBoolean("locationEnabled", s.locationEnabled)
             .putInt("radius", s.radiusMeters)
-            .putBoolean("osmEnabled", s.osmEnabled)
+            .putBoolean("radius300", true)
             .putBoolean("welcomeDone", s.welcomeDone)
             .putBoolean("quickOpen", s.quickOpen)
             .apply()

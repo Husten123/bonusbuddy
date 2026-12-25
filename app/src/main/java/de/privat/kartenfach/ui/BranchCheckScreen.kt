@@ -14,11 +14,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,42 +28,49 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.privat.kartenfach.data.AppStatus
 import de.privat.kartenfach.data.BranchCheck
 import de.privat.kartenfach.data.BranchReport
 import de.privat.kartenfach.data.CardViewModel
+import de.privat.kartenfach.data.Filiale
+import de.privat.kartenfach.data.formatDistance
+import de.privat.kartenfach.data.zahl
 
 /**
- * Filial-Check: zeigt für jede Karte, welche Filialen BonusBuddy kennt, wie weit die nächste ist
- * und ob die Original-App passt. So sieht man sofort, warum eine Karte nicht „In der Nähe“ erscheint.
+ * Filial-Check: zeigt für jede Karte die nächsten Filialen und ob die Original-App passt –
+ * und was BonusBuddy rund um den eigenen Standort überhaupt kennt.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BranchCheckScreen(vm: CardViewModel, onEdit: (Long) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
-    val refreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val location by vm.location.collectAsStateWithLifecycle()
-    val region by vm.region.collectAsStateWithLifecycle()
-    var round by remember { mutableIntStateOf(0) }
+    val daten by vm.daten.collectAsStateWithLifecycle()
+    val cards by vm.cards.collectAsStateWithLifecycle()
+    val status by vm.standortStatus.collectAsStateWithLifecycle()
+    val misst by vm.misstGerade.collectAsStateWithLifecycle()
+    val behebe = rememberStandortHilfe(vm)
     var result by remember { mutableStateOf<BranchCheck?>(null) }
+    var alleOrte by remember { mutableStateOf(false) }
 
-    // Neu rechnen, sobald Standort oder Offline-Daten da sind (oder auf Knopfdruck)
-    LaunchedEffect(round, location, region, refreshing) {
-        if (!refreshing) result = vm.branchCheck()
+    LifecycleResumeEffect(Unit) {
+        vm.ortungStart()
+        onPauseOrDispose { vm.ortungStopp() }
     }
-    LaunchedEffect(Unit) { vm.refreshLocation() }
+    // Rechnet neu, sobald sich Standort, Karten oder Filialdaten ändern
+    LaunchedEffect(location, daten, cards) { result = vm.branchCheck() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -75,8 +82,9 @@ fun BranchCheckScreen(vm: CardViewModel, onEdit: (Long) -> Unit, onBack: () -> U
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück") }
                 },
                 actions = {
-                    IconButton(onClick = { vm.refreshLocation(); round++ }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Neu prüfen")
+                    if (misst) CircularProgressIndicator(Modifier.padding(end = 14.dp).size(22.dp), strokeWidth = 2.dp)
+                    else IconButton(onClick = { vm.standortNeuMessen {} }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Standort neu messen")
                     }
                 },
             )
@@ -92,40 +100,48 @@ fun BranchCheckScreen(vm: CardViewModel, onEdit: (Long) -> Unit, onBack: () -> U
         ) {
             item(key = "summary") {
                 Section(null) {
-                    if (refreshing || check == null) {
-                        Text("Standort und Filialen werden geprüft …", fontSize = 13.sp)
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    if (check != null) {
-                        val ok = check.reports.count { it.problem == null && (it.offline + it.saved) > 0 }
-                        Text("$ok von ${check.reports.size} Karten haben eine bekannte Filiale", fontWeight = FontWeight.Bold)
+                    status?.let { st ->
                         Text(
-                            "Offline-Orte: ${check.offlinePlaces} " +
-                                (if (check.downloaded == 0) "(nur die eingebauten Wittenberg-Beispiele – noch kein Bundesland geladen)"
-                                else "(davon ${check.downloaded} heruntergeladen)"),
-                            fontSize = 13.sp,
+                            st.text,
+                            color = if (st.aktion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = if (st.aktion != null) Modifier.fillMaxWidth().clickable { behebe(st.aktion) } else Modifier,
                         )
+                    }
+                    if (daten == null || check == null) {
+                        Text("Filialdaten werden geladen …", fontSize = 13.sp)
+                    } else {
+                        val gut = check.reports.count { it.anzahl + it.eigene > 0 }
+                        Text("$gut von ${check.reports.size} Karten haben Filialen", fontWeight = FontWeight.Bold)
                         Text(
-                            when {
-                                !check.locationEnabled -> "Standorterkennung ist aus – Entfernungen werden nicht berechnet."
-                                !check.hasLocation -> "Kein Standort ermittelt – Entfernungen fehlen."
-                                else -> "Erkennungsradius: ${check.radius} m"
-                            },
+                            "${zahl(check.orte)} Orte in ganz Deutschland, Stand ${standText(check.stand)}",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
-            if (check != null) {
+            if (check != null && location != null && daten != null) {
+                item(key = "umgebung") {
+                    Section("Was gibt es hier?") {
+                        if (check.umgebung.isEmpty()) {
+                            Text("Im Umkreis von 1 km ist kein Geschäft eingetragen.", fontSize = 13.sp)
+                        }
+                        (if (alleOrte) check.umgebung else check.umgebung.take(6)).forEach { FilialZeile(it) }
+                        if (check.umgebung.size > 6) {
+                            TextButton(onClick = { alleOrte = !alleOrte }) {
+                                Text(if (alleOrte) "Weniger anzeigen" else "${check.umgebung.size - 6} weitere anzeigen")
+                            }
+                        }
+                    }
+                }
+            }
+            if (check != null && daten != null) {
                 items(check.reports, key = { it.card.id }) { report ->
                     ReportCard(
                         report = report,
-                        radius = check.radius,
+                        hatStandort = location != null,
                         onEdit = { onEdit(report.card.id) },
-                        onLinkApp = {
-                            report.knownApp?.let { vm.linkApp(report.card, it); round++ }
-                        },
+                        onLinkApp = { report.knownApp?.let { vm.linkApp(report.card, it) } },
                         onInstall = { report.knownApp?.let { openStore(context, it) } },
                     )
                 }
@@ -135,15 +151,31 @@ fun BranchCheckScreen(vm: CardViewModel, onEdit: (Long) -> Unit, onBack: () -> U
     }
 }
 
+/** 20261225 → „25.12.2026“ */
+fun standText(stand: Int): String = "%02d.%02d.%d".format(stand % 100, stand / 100 % 100, stand / 10_000)
+
+@Composable
+private fun FilialZeile(f: Filiale) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(
+            if (f.strasse.isBlank()) f.name else "${f.name}, ${f.strasse}",
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(formatDistance(f.meter), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun ReportCard(
     report: BranchReport,
-    radius: Int,
+    hatStandort: Boolean,
     onEdit: () -> Unit,
     onLinkApp: () -> Unit,
     onInstall: () -> Unit,
 ) {
-    val ok = report.problem == null && (report.offline + report.saved) > 0
+    val hatFilialen = report.anzahl + report.eigene > 0
     Section(null) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -156,47 +188,35 @@ private fun ReportCard(
             Column(Modifier.weight(1f)) {
                 Text(report.card.storeName, fontWeight = FontWeight.Bold)
                 Text(
-                    if (report.template != null && report.template != report.card.storeName) "Vorlage: ${report.template}" else "Sucht nach: ${report.searchFor}",
+                    when {
+                        report.inDerNaehe -> "In der Nähe"
+                        hatFilialen -> "${zahl(report.anzahl + report.eigene)} Filialen · sucht nach ${report.suche}"
+                        else -> "Keine Filialen gefunden"
+                    },
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    color = if (report.inDerNaehe || !hatFilialen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(if (ok) "✓" else "!", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (ok) Color(0xFF2E7D32) else Color(0xFFE65100))
         }
-        if (report.template != null && report.template != report.card.storeName) {
-            Line("Sucht nach", report.searchFor)
+        report.naechste.forEach { FilialZeile(it) }
+        if (!hatFilialen) {
+            Text(
+                if (report.suche.isBlank()) "Für diese Karte ist kein Geschäft hinterlegt. Trage beim Bearbeiten ein, wie der Laden heißt."
+                else "Unter „${report.suche}“ gibt es keinen Eintrag. Trage beim Bearbeiten ein, wie der Laden heißt.",
+                fontSize = 13.sp,
+            )
+        } else if (!hatStandort) {
+            Text("Entfernungen erscheinen, sobald der Standort da ist.", fontSize = 13.sp)
         }
-        Line("Filialen offline", "${report.offline}")
-        if (report.saved > 0) Line("Gespeichert/eigene", "${report.saved}")
-        report.nearestMeters?.let { d ->
-            Line("Nächste", "${report.nearestName ?: "Filiale"} · ${formatDistance(d)}" + if (d <= radius) " ✓" else "")
+        when (report.appStatus) {
+            AppStatus.INSTALLED_NOT_LINKED -> FilledTonalButton(onClick = onLinkApp) { Text("Installierte App verknüpfen") }
+            AppStatus.LINKED_MISSING -> TextButton(onClick = onInstall) { Text("Verknüpfte App fehlt – im Play Store öffnen") }
+            else -> Unit
         }
-        Line("App", report.appStatus.label)
-        report.problem?.let {
-            Text(it, fontSize = 13.sp, color = Color(0xFFE65100))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (report.appStatus == AppStatus.INSTALLED_NOT_LINKED) {
-                FilledTonalButton(onClick = onLinkApp) { Text("App verknüpfen") }
-            }
-            if (report.appStatus == AppStatus.NOT_INSTALLED || report.appStatus == AppStatus.LINKED_MISSING) {
-                TextButton(onClick = onInstall) { Text("App installieren") }
-            }
-            TextButton(onClick = onEdit) { Text("Karte bearbeiten") }
-        }
+        if (!hatFilialen) FilledTonalButton(onClick = onEdit) { Text("Karte bearbeiten") }
     }
 }
-
-@Composable
-private fun Line(label: String, value: String) {
-    Row(Modifier.fillMaxWidth()) {
-        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
-        Text(value, fontSize = 13.sp, modifier = Modifier.weight(0.58f))
-    }
-}
-
-private fun formatDistance(m: Double): String =
-    if (m < 1000) "${m.toInt()} m" else String.format(java.util.Locale.GERMANY, "%.1f km", m / 1000)
 
 private fun openStore(context: android.content.Context, pkg: String) {
     val market = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$pkg"))

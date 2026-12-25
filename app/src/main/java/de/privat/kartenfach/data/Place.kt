@@ -16,7 +16,7 @@ data class Place(
     val label: String,
     val lat: Double,
     val lon: Double,
-    /** true = automatisch über OpenStreetMap gefunden */
+    /** true = von früheren Versionen online gefunden (wird nicht mehr benutzt) */
     val automatic: Boolean = false,
 )
 
@@ -31,4 +31,4 @@ fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Doub
 }
 
 fun formatDistance(meters: Double): String =
-    if (meters < 1000) "${(meters / 10).toInt() * 10} m" else String.format(java.util.Locale.GERMANY, "%.1f km", meters / 1000)
+    if (meters < 20) "direkt hier" else if (meters < 1000) "${(meters / 10).toInt() * 10} m" else String.format(java.util.Locale.GERMANY, "%.1f km", meters / 1000)

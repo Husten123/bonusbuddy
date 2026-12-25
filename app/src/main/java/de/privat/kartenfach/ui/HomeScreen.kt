@@ -73,8 +73,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.privat.kartenfach.IntentRouter
 import de.privat.kartenfach.barcode.CodeShape
@@ -116,9 +115,11 @@ fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by vm.settingsStore.state.collectAsStateWithLifecycle()
-    val sections by vm.home.collectAsStateWithLifecycle()
+    val home by vm.home.collectAsStateWithLifecycle()
+    val sections = home.sections
     val allCards by vm.cards.collectAsStateWithLifecycle()
-    val status by vm.locationStatus.collectAsStateWithLifecycle()
+    val status by vm.standortStatus.collectAsStateWithLifecycle()
+    val behebeStandort = rememberStandortHilfe(vm)
     var pulling by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val deepLink by IntentRouter.openCard.collectAsStateWithLifecycle()
@@ -128,7 +129,11 @@ fun HomeScreen(
     var expandedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var viewMenu by remember { mutableStateOf(false) }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshLocation() }
+    // Solange die Startseite sichtbar ist, läuft die Ortung mit – im Hintergrund nie
+    LifecycleResumeEffect(Unit) {
+        vm.ortungStart()
+        onPauseOrDispose { vm.ortungStopp() }
+    }
 
     // Aufruf aus Widget oder Startbildschirm-Verknüpfung
     LaunchedEffect(deepLink, allCards) {
@@ -229,7 +234,7 @@ fun HomeScreen(
                 // auch wenn der Standort sofort da ist oder schon ermittelt wird.
                 pulling = true
                 val started = System.currentTimeMillis()
-                vm.refreshLocation(forceOsm = true) {
+                vm.standortNeuMessen {
                     scope.launch {
                         val rest = 600 - (System.currentTimeMillis() - started)
                         if (rest > 0) kotlinx.coroutines.delay(rest) // kurz sichtbar, damit man das Neuladen sieht
@@ -248,13 +253,22 @@ fun HomeScreen(
         ) {
             item(key = "search") { SearchField(query) { query = it } }
 
-            val msg = status
-            if (msg != null && settings.locationEnabled && query.isBlank()) {
+            val st = status
+            if (st != null && query.isBlank() && allCards.any { !it.isArchived() }) {
                 item(key = "status") {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                        Icon(Icons.Filled.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    val problem = st.aktion != null
+                    val farbe = if (problem) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .then(if (problem) Modifier.clickable { st.aktion?.let(behebeStandort) } else Modifier)
+                            .padding(horizontal = 4.dp, vertical = if (problem) 10.dp else 4.dp),
+                    ) {
+                        Icon(Icons.Filled.LocationOn, contentDescription = null, tint = farbe, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(st.text, fontSize = if (problem) 14.sp else 12.sp, color = farbe)
                     }
                 }
             }
@@ -328,7 +342,10 @@ fun HomeScreen(
 
 private fun subtitleFor(item: ShownCard): String {
     val base = item.card.subtitle()
-    return if (item.distance != null) "$base · ${formatDistance(item.distance)}" else base
+    val meter = item.distance ?: return base
+    val weit = formatDistance(meter)
+    // In der Nähe zählt, WO: „80 m · Dessauer Straße“. Weiter weg reicht die Entfernung.
+    return if (meter < 1_000 && item.ort != null) "$weit · ${item.ort}" else "$base · $weit"
 }
 
 private fun LazyListScope.renderSection(

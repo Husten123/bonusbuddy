@@ -1,6 +1,5 @@
 package de.privat.kartenfach.ui
 
-import android.Manifest
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,13 +53,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.privat.kartenfach.backup.Backup
 import de.privat.kartenfach.data.CardViewModel
-import de.privat.kartenfach.location.OsmSearch
-import de.privat.kartenfach.location.Region
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.runtime.LaunchedEffect
+import de.privat.kartenfach.data.StandortAktion
+import de.privat.kartenfach.data.zahl
 import de.privat.kartenfach.data.HomeView
 import de.privat.kartenfach.data.SortMode
 import de.privat.kartenfach.data.ThemeMode
@@ -84,16 +78,13 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val settings by vm.settingsStore.state.collectAsStateWithLifecycle()
     val cards by vm.cards.collectAsStateWithLifecycle()
-    val download by vm.downloadProgress.collectAsStateWithLifecycle()
-    val downloadedCount by vm.downloadedCount.collectAsStateWithLifecycle()
-    val recommended by vm.recommendedState.collectAsStateWithLifecycle()
+    val daten by vm.daten.collectAsStateWithLifecycle()
+    val datenFortschritt by vm.datenFortschritt.collectAsStateWithLifecycle()
+    val status by vm.standortStatus.collectAsStateWithLifecycle()
+    val behebeStandort = rememberStandortHilfe(vm)
     val store = vm.settingsStore
 
-    // Bundesland am aktuellen Standort einmal erkennen (für die Empfehlung)
-    LaunchedEffect(Unit) { vm.detectState {} }
-
     var choice by remember { mutableStateOf<String?>(null) }
-    var showOsmConsent by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf<Pair<String, String>?>(null) }
     var autoUpdate by remember { mutableStateOf(de.privat.kartenfach.update.Updater.isAutoEnabled(context)) }
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -104,15 +95,6 @@ fun SettingsScreen(
     var radius by remember(settings.radiusMeters) { mutableFloatStateOf(settings.radiusMeters.toFloat()) }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.any { it }) {
-            store.update { it.copy(locationEnabled = true) }
-            vm.refreshLocation()
-        } else {
-            toast("BonusBuddy bleibt ohne Standort nutzbar.")
-        }
-    }
 
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) {
@@ -194,16 +176,18 @@ fun SettingsScreen(
             }
 
             Section("Standort") {
-                ClickRow("Filial-Check", "Prüft für jede Karte die bekannten Filialen und die passende App") { onBranchCheck() }
-                SettingRow("Standorterkennung", "Passende Karte in der Nähe einer Filiale vorschlagen") {
+                SettingRow("Karte passend zum Laden", "Bist du bei Lidl, steht die Lidl-Karte oben") {
                     Switch(checked = settings.locationEnabled, onCheckedChange = { v ->
-                        if (v) {
-                            locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        } else {
+                        if (v) behebeStandort(StandortAktion.VORSCHLAEGE_EIN)
+                        else {
                             store.update { it.copy(locationEnabled = false) }
-                            vm.refreshLocation()
+                            vm.ortungNeuPruefen()
                         }
                     })
+                }
+                val problem = status?.takeIf { settings.locationEnabled && it.aktion != null }
+                if (problem != null) {
+                    ClickRow(problem.text, "") { problem.aktion?.let(behebeStandort) }
                 }
                 if (settings.locationEnabled) {
                     Text("Erkennungsradius · ${radius.toInt()} m")
@@ -215,70 +199,31 @@ fun SettingsScreen(
                         steps = 18,
                     )
                     Text(
-                        "Bei „ungefährem Standort“ kann Android bis zu einigen hundert Metern danebenliegen – dann den Radius größer wählen.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SettingRow("Online-Filialsuche", "Filialen über OpenStreetMap finden (optional)") {
-                        Switch(checked = settings.osmEnabled, onCheckedChange = { v ->
-                            if (v) showOsmConsent = true else store.update { it.copy(osmEnabled = false) }
-                        })
-                    }
-                    if (settings.osmEnabled) {
-                        FilledTonalButton(onClick = { vm.refreshLocation(forceOsm = true); toast("Online-Filialsuche läuft – Ergebnis auf der Startseite") }) {
-                            Text("Filialen jetzt suchen")
-                        }
-                    }
-                    Text(
-                        "Eigene Filialstandorte trägst du beim Bearbeiten einer Karte ein.",
+                        "Gemessen wird bis zur Hauswand. Die Ungenauigkeit der Ortung rechnet BonusBuddy selbst dazu.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                ClickRow("Filial-Check", "Zeigt für jede Karte die nächsten Filialen") { onBranchCheck() }
             }
 
-            Section("Offline-Filialdaten") {
+            Section("Filialdaten") {
+                val d = daten
                 Text(
-                    "Lade ein Bundesland einmal herunter – danach funktioniert „In der Nähe“ ohne Internet " +
-                        "und unabhängig vom Online-Server. Enthält auch Bahnhöfe und Tankstellen.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (d == null) "Filialdaten werden geladen …"
+                    else "${zahl(d.anzahl)} Geschäfte, Tankstellen und Bahnhöfe in ganz Deutschland, Stand ${standText(d.stand)}. " +
+                        "Alles liegt auf dem Handy und funktioniert ohne Internet.",
+                    fontSize = 13.sp,
                 )
-                if (downloadedCount > 0) {
-                    Text("$downloadedCount Orte offline gespeichert", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                }
-                val progress = download
-                if (progress != null) {
-                    Text("Lädt … Kachel ${progress.done} von ${progress.total}", fontSize = 13.sp)
-                    if (progress.total > 1) {
-                        LinearProgressIndicator(
-                            progress = { progress.done.toFloat() / progress.total },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    Text("Bitte nicht schließen, solange der Download läuft.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val f = datenFortschritt
+                if (f != null) {
+                    LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
                 } else {
-                    StateDownloadPicker(
-                        recommended = recommended,
-                        onDownload = { region ->
-                            toast("${region.name} wird geladen – das kann lange dauern …")
-                            vm.downloadRegion(region) { toast(it) }
-                        },
-                    )
-                    if (downloadedCount > 0) {
-                        ClickRow("Heruntergeladene Orte löschen", "Eingebaute Daten und eigene Standorte bleiben") {
-                            vm.clearRegion { toast(it) }
-                        }
+                    ClickRow("Nach neueren Filialdaten suchen", "Etwa 9 MB. Im WLAN passiert das alle zwei Wochen von selbst.") {
+                        vm.aktualisiereFilialdaten { toast(it) }
                     }
                 }
-                Text(
-                    "⏱ Ein ganzes Bundesland kann bis zu 5 Stunden dauern (viele Kacheln, serverschonend geladen). " +
-                        "Am besten im WLAN und mit Ladegerät starten. Daten © OpenStreetMap-Mitwirkende.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("Daten © OpenStreetMap-Mitwirkende", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Section("Karten übertragen & importieren") {
@@ -362,28 +307,6 @@ fun SettingsScreen(
         }
     }
 
-    if (showOsmConsent) {
-        AlertDialog(
-            onDismissRequest = { showOsmConsent = false },
-            title = { Text("OpenStreetMap-Filialsuche aktivieren?") },
-            text = {
-                Text(
-                    "BonusBuddy sendet einen auf etwa 100 Meter gerundeten Standort und den Suchradius per HTTPS an den " +
-                        "Overpass-Dienst (overpass-api.de). Gefundene Filialen werden nur lokal gespeichert.\n\n" +
-                        "Daten © OpenStreetMap-Mitwirkende, ODbL."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showOsmConsent = false
-                    store.update { it.copy(osmEnabled = true) }
-                    vm.refreshLocation(forceOsm = true)
-                }) { Text("Aktivieren") }
-            },
-            dismissButton = { TextButton(onClick = { showOsmConsent = false }) { Text("Später") } },
-        )
-    }
-
     info?.let { (title, text) ->
         AlertDialog(
             onDismissRequest = { info = null },
@@ -420,61 +343,6 @@ fun SettingsScreen(
             }
         }
     }
-}
-
-/** Bundesland über ein durchsuchbares Dropdown wählen und herunterladen. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StateDownloadPicker(recommended: Region?, onDownload: (Region) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    var selected by remember(recommended) { mutableStateOf(recommended ?: OsmSearch.GERMAN_STATES.first()) }
-    var search by remember { mutableStateOf("") }
-
-    val filtered = remember(search) {
-        if (search.isBlank()) OsmSearch.GERMAN_STATES
-        else OsmSearch.GERMAN_STATES.filter { it.name.contains(search, ignoreCase = true) }
-    }
-
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
-            value = selected.name + if (recommended?.name == selected.name) "  ★" else "",
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Bundesland") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                placeholder = { Text("Suchen …") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-            recommended?.let { rec ->
-                DropdownMenuItem(
-                    text = { Text("${rec.name}  ★ Empfohlen (dein Standort)") },
-                    onClick = { selected = rec; search = ""; expanded = false },
-                )
-            }
-            filtered.forEach { region ->
-                DropdownMenuItem(
-                    text = { Text(region.name) },
-                    onClick = { selected = region; search = ""; expanded = false },
-                )
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    FilledTonalButton(
-        onClick = { onDownload(selected) },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("${selected.name} herunterladen") }
 }
 
 @Composable
@@ -569,7 +437,7 @@ Alle Kundenkarten und Bonus-Apps an einem Ort.
 • Kundenkarten mit Barcode oder QR-Code, per Kamera, Screenshot oder Eingabe
 • App-Verknüpfungen ohne Code
 • Statische, dynamische und befristete Codes
-• Standortvorschläge mit eigenen Filialen oder OpenStreetMap
+• Zeigt im Laden die passende Karte – mit allen Filialen Deutschlands, ohne Internet
 • Verschlüsselte Sicherung, Widget und Startbildschirm-Verknüpfungen
 
 BonusBuddy zeigt Symbole installierter Original-Apps oder eigene Kartenbilder. Sind beide nicht verfügbar, erscheinen Initialen. BonusBuddy ist unabhängig und nicht mit den Händlern verbunden."""
@@ -578,12 +446,12 @@ private const val PRIVACY = """BonusBuddy speichert deine Karten nur lokal im pr
 
 Kamera: nur zum Scannen von Codes, Bilder werden nicht gespeichert (außer einem Codeausschnitt, wenn der Code nicht neu erzeugt werden kann).
 
-Standort: nur wenn du die Standorterkennung einschaltest. Er wird auf dem Gerät mit deinen Filialen verglichen.
+Standort: nur wenn du „Karte passend zum Laden“ einschaltest, und nur solange die App offen ist. Er wird auf dem Handy mit den gespeicherten Filialen verglichen und nie verschickt.
 
-Internet: nur für die freiwillige Online-Filialsuche. Dabei erhält overpass-api.de (ersatzweise overpass.private.coffee) einen auf ca. 100 m gerundeten Standort und den Suchradius."""
+Internet: nur um neue App-Versionen und neue Filialdaten von GitHub zu laden. Die Filialdaten gelten immer für ganz Deutschland, dein Standort ist daraus nicht ablesbar."""
 
 private const val LICENSES = """ZXing (Barcode-Erzeugung) und AndroidX: Apache License 2.0.
 
-Google ML Kit Barcode Scanning: Google APIs Terms of Service.
+Google ML Kit Barcode Scanning und Google Play Services Location: Google APIs Terms of Service.
 
 Filialdaten: © OpenStreetMap-Mitwirkende, verfügbar unter der Open Database License (ODbL), openstreetmap.org/copyright."""

@@ -169,6 +169,7 @@ object Backup {
         .put("image", fileToBase64(c.imagePath) ?: JSONObject.NULL)
         .put("totpSecret", c.totpSecret ?: JSONObject.NULL)
         .put("poiType", c.poiType ?: JSONObject.NULL)
+        .put("storeQuery", c.storeQuery ?: JSONObject.NULL)
         .put("places", JSONArray(places.map { JSONObject().put("label", it.label).put("lat", it.lat).put("lon", it.lon) }))
 
     private fun JSONObject.optStringOrNull(key: String): String? =
@@ -194,5 +195,6 @@ object Backup {
         imagePath = base64ToFile(context, o.optStringOrNull("image"), "codes"),
         totpSecret = o.optStringOrNull("totpSecret"),
         poiType = o.optStringOrNull("poiType"),
+        storeQuery = o.optStringOrNull("storeQuery"),
     )
 }

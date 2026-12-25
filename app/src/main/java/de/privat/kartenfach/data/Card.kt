@@ -68,6 +68,9 @@ data class Card(
     // --- ab Version 5 ---
     /** Ort-Typ für Standortvorschläge: [POI_RAILWAY], [POI_FUEL] oder null (= Zuordnung nach Markenname). */
     val poiType: String? = null,
+    // --- ab Version 6 ---
+    /** Selbst eingetragene Filialnamen (mit Komma getrennt), nach denen gesucht wird; null = automatisch aus dem Kartennamen. */
+    val storeQuery: String? = null,
 )
 
 fun Card.codeFormat(): CodeFormat = CodeFormat.fromName(format)

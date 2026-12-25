@@ -10,6 +10,7 @@ name: APK bauen
 on:
   push:
     branches: [main]
+    paths-ignore: ["tools/**", ".github/workflows/filialdaten.yml", "**.md"]
   workflow_dispatch:
 
 permissions:
@@ -67,9 +68,9 @@ jobs:
           export BB_TEST_CODE=$((1000 + GITHUB_RUN_NUMBER))
           export BB_TEST_NAME=$GITHUB_RUN_NUMBER
           TASKS="assembleProbeRelease"
-          [ "$NEW_RELEASE" = "true" ] && TASKS="assembleNormalRelease assembleProbeRelease"
+          if [ "$NEW_RELEASE" = "true" ] || [ "$HAS_KEY" != "true" ]; then TASKS="assembleNormalRelease assembleProbeRelease"; fi
           set +e
-          ./gradlew $TASKS --stacktrace 2>&1 | tee build.log
+          ./gradlew testNormalReleaseUnitTest $TASKS --stacktrace 2>&1 | tee build.log
           STATUS=${PIPESTATUS[0]}
           set -e
           if [ $STATUS -ne 0 ]; then
@@ -80,6 +81,7 @@ jobs:
               m=$(echo "$line" | sed -nE 's#^e: file://[^ ]*/(app/[^:]+):([0-9]+):([0-9]+) (.*)#\4#p')
               if [ -n "$f" ]; then echo "::error file=$f,line=$l::$m"; else echo "::error::${line:0:300}"; fi
             done
+            grep -E "FAILED$|AssertionError" -A2 build.log | head -40 | while IFS= read -r line; do echo "::error::${line:0:300}"; done
             grep -E "FAILURE|What went wrong|AAPT|error:" -A3 build.log | head -30 | while IFS= read -r line; do echo "::error::${line:0:300}"; done
             exit $STATUS
           fi
@@ -113,3 +115,19 @@ jobs:
                 '{versionCode:$code, versionName:$name, apk:$apk, notes:$notes}' > update.json
           gh release create "$TAG" --latest --target "$GITHUB_SHA" --title "BonusBuddy $VERSION_NAME" --notes "$NOTES" \
             BonusBuddy.apk BonusBuddy-Test.apk update.json
+
+      # Ohne hinterlegten Schlüssel: Rohfassung im Branch „bau“ ablegen, damit sie von Hand signiert werden kann
+      - name: Rohfassung ablegen
+        if: env.HAS_KEY != 'true'
+        run: |
+          mkdir roh && cd roh
+          cp ../app/build/outputs/apk/normal/release/app-normal-release*.apk normal.apk
+          cp ../app/build/outputs/apk/probe/release/app-probe-release*.apk probe.apk
+          CODE=$(grep -E '^\s*versionCode = [0-9]+' ../app/build.gradle.kts | head -1 | grep -oE '[0-9]+')
+          jq -n --argjson code "$CODE" --argjson test "$((1000 + GITHUB_RUN_NUMBER))" --arg name "$VERSION_NAME" --arg sha "$GITHUB_SHA" \
+             '{versionCode:$code, testCode:$test, versionName:$name, commit:$sha}' > bau.json
+          git init -q -b bau
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Bau $VERSION_NAME ($GITHUB_SHA)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" bau

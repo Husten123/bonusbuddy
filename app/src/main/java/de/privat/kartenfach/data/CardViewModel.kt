@@ -4,23 +4,47 @@ import android.app.Application
 import android.location.Location
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import de.privat.kartenfach.location.LocationHelper
-import de.privat.kartenfach.location.OsmSearch
-import de.privat.kartenfach.location.Region
-import de.privat.kartenfach.location.RegionShop
+import de.privat.kartenfach.filialen.FilialSpeicher
+import de.privat.kartenfach.filialen.Filialdaten
+import de.privat.kartenfach.filialen.Regeln
+import de.privat.kartenfach.filialen.Zuordnung
+import de.privat.kartenfach.location.Freigabe
+import de.privat.kartenfach.location.Ortung
 import de.privat.kartenfach.widget.CardsWidget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Eine Karte, wie sie auf der Startseite erscheint – optional mit Entfernung zur nächsten Filiale. */
-data class ShownCard(val card: Card, val distance: Double? = null)
+/** Eine Karte, wie sie auf der Startseite erscheint – mit Entfernung zur nächsten Filiale. */
+data class ShownCard(val card: Card, val distance: Double? = null, val ort: String? = null)
 
 data class HomeSectionData(val key: SectionKey, val cards: List<ShownCard>)
+
+/** Alles, was die Startseite braucht, aus einem Guss berechnet. */
+data class HomeState(
+    val sections: List<HomeSectionData> = emptyList(),
+    /** Nächste Karte mit Filiale – auch wenn sie noch außerhalb des Erkennungsradius liegt */
+    val naechste: ShownCard? = null,
+    val inDerNaehe: Int = 0,
+)
+
+/** Welche Orte in den Filialdaten gehören zu einer Karte? */
+class KartenFilialen(val daten: Filialdaten, val zuordnung: Zuordnung, val nummern: IntArray)
+
+/** Was man antippen kann, um ein Standort-Problem zu lösen. */
+enum class StandortAktion { VORSCHLAEGE_EIN, ERLAUBEN, GENAU_ERLAUBEN, HANDY_STANDORT_EIN }
+
+data class StandortStatus(val text: String, val aktion: StandortAktion? = null)
 
 class CardViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -33,84 +57,166 @@ class CardViewModel(app: Application) : AndroidViewModel(app) {
     val places: StateFlow<List<Place>> = dao.observePlaces()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val location = MutableStateFlow<Location?>(null)
+    // --- Filialdaten ---
 
-    /** Empfohlenes Bundesland laut aktuellem Standort (für den Download-Dialog). */
-    val recommendedState = MutableStateFlow<Region?>(null)
+    /** Alle Geschäfte Deutschlands; null = wird noch geladen. */
+    val daten = MutableStateFlow<Filialdaten?>(null)
 
-    /** Läuft gerade eine Pull-to-refresh-Standortaktualisierung? */
-    val isRefreshing = MutableStateFlow(false)
+    /** Fortschritt einer laufenden Aktualisierung (0..1), null = keine. */
+    val datenFortschritt = MutableStateFlow<Float?>(null)
 
-    /** Regionale Offline-Filialdaten (eingebaut: Wittenberg + heruntergeladene Region). */
-    val region = MutableStateFlow<List<RegionShop>>(emptyList())
+    private data class Schluessel(val name: String, val paket: String?, val ortTyp: String?, val suche: String?)
 
-    /** Fortschritt des Regions-Downloads (fertige/gesamte Kacheln), null = kein Download läuft. */
-    val downloadProgress = MutableStateFlow<DownloadProgress?>(null)
+    private val trefferCache = HashMap<Schluessel, KartenFilialen>()
+    private var trefferVon: Filialdaten? = null
 
-    /** Anzahl der heruntergeladenen Offline-Filialen. */
-    val downloadedCount = MutableStateFlow(0)
+    private fun filialenVon(d: Filialdaten, name: String, paket: String?, ortTyp: String?, suche: String?): KartenFilialen =
+        synchronized(trefferCache) {
+            if (trefferVon !== d) { trefferCache.clear(); trefferVon = d }
+            if (trefferCache.size > 300) trefferCache.clear()
+            trefferCache.getOrPut(Schluessel(name, paket, ortTyp, suche)) {
+                val z = Regeln.fuer(name, paket, ortTyp, suche)
+                KartenFilialen(d, z, d.treffer(z.regeln))
+            }
+        }
+
+    private fun filialenVon(d: Filialdaten, c: Card) = filialenVon(d, c.storeName, c.packageName, c.poiType, c.storeQuery)
+
+    /** Für jede Karte die passenden Orte. Wird nur neu berechnet, wenn sich Karten oder Daten ändern. */
+    private val zuordnungen: StateFlow<Map<Long, KartenFilialen>> =
+        combine(cards, daten) { alle, d ->
+            if (d == null) emptyMap() else alle.filter { !it.isArchived() }.associate { it.id to filialenVon(d, it) }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     init {
         viewModelScope.launch {
-            region.value = OsmSearch.loadRegion(app)
-            downloadedCount.value = OsmSearch.downloadedCount(app)
+            daten.value = try {
+                FilialSpeicher.lade(app)
+            } catch (e: Exception) {
+                null
+            }
+            if (FilialSpeicher.automatischFaellig(app)) aktualisiereFilialdaten(still = true) {}
         }
     }
 
-    /** Kurze Statusmeldung der Standortsuche (für die Startseite). */
-    val locationStatus = MutableStateFlow<String?>(null)
+    /** Holt neuere Filialdaten von GitHub (ganz Deutschland, wenige Megabyte). */
+    fun aktualisiereFilialdaten(still: Boolean = false, onDone: (String) -> Unit) {
+        if (datenFortschritt.value != null) return
+        viewModelScope.launch {
+            if (!still) datenFortschritt.value = 0f
+            val r = FilialSpeicher.aktualisiere(getApplication(), daten.value?.stand ?: 0) { if (!still) datenFortschritt.value = it }
+            datenFortschritt.value = null
+            when (r) {
+                is FilialSpeicher.Ergebnis.Neu -> {
+                    daten.value = r.daten
+                    onDone("Filialdaten aktualisiert: ${zahl(r.daten.anzahl)} Orte.")
+                }
+                is FilialSpeicher.Ergebnis.SchonAktuell -> onDone("Die Filialdaten sind schon aktuell.")
+                is FilialSpeicher.Ergebnis.Fehler -> onDone(r.text)
+            }
+        }
+    }
 
-    /** Startseite: Bereiche in der eingestellten Reihenfolge. */
-    val home: StateFlow<List<HomeSectionData>> =
-        combine(cards, places, settingsStore.state, location, region) { all, places, settings, loc, shops ->
-            buildHome(all, places, settings, loc, shops)
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    // --- Startseite ---
+
+    val location = MutableStateFlow<Location?>(null)
+
+    /** Läuft gerade eine ausdrückliche Neumessung (Nach-unten-ziehen)? */
+    val misstGerade = MutableStateFlow(false)
+
+    /** Hochzählen, wenn sich Berechtigungen geändert haben könnten (Rückkehr in die App). */
+    private val rechteGeprueft = MutableStateFlow(0)
+
+    val home: StateFlow<HomeState> =
+        combine(cards, places, settingsStore.state, location, zuordnungen) { all, places, settings, loc, z ->
+            buildHome(all, places, settings, loc, z)
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, HomeState())
+
+    private val uhrzeit = java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMANY)
+
+    /** Zeile unter dem Suchfeld: Wie steht es um den Standort? */
+    val standortStatus: StateFlow<StandortStatus?> =
+        combine(settingsStore.state, home, location, misstGerade, rechteGeprueft) { s, h, loc, misst, _ ->
+            statusText(s, h, loc, misst)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private fun statusText(s: Settings, h: HomeState, loc: Location?, misst: Boolean): StandortStatus? {
+        val app = getApplication<Application>()
+        if (!s.locationEnabled) {
+            return StandortStatus("Tippe hier, damit BonusBuddy im Laden die passende Karte vorschlägt.", StandortAktion.VORSCHLAEGE_EIN)
+        }
+        when (Ortung.freigabe(app)) {
+            Freigabe.KEINE -> return StandortStatus("BonusBuddy darf den Standort nicht sehen – hier tippen und erlauben.", StandortAktion.ERLAUBEN)
+            Freigabe.UNGEFAEHR -> return StandortStatus(
+                "Nur der ungefähre Standort ist erlaubt (auf Kilometer genau) – hier tippen und „Genau“ wählen.", StandortAktion.GENAU_ERLAUBEN,
+            )
+            Freigabe.GENAU -> Unit
+        }
+        if (!Ortung.eingeschaltet(app)) return StandortStatus("Der Standort ist im Handy ausgeschaltet – hier tippen.", StandortAktion.HANDY_STANDORT_EIN)
+        if (loc == null) return StandortStatus("Standort wird ermittelt …")
+        val teile = mutableListOf<String>()
+        teile += if (misst) "Standort wird neu gemessen …"
+        else "Standort ${uhrzeit.format(java.util.Date(loc.time))} Uhr, auf ${loc.accuracy.toInt()} m genau"
+        if (h.inDerNaehe == 0) h.naechste?.let { n ->
+            teile += "nächste: ${n.card.storeName}, ${formatDistance(n.distance ?: 0.0)}"
+        }
+        if (loc.accuracy > 150) teile += "im Freien oder am Fenster wird es genauer"
+        return StandortStatus(teile.joinToString(" · "))
+    }
 
     private fun buildHome(
         all: List<Card>,
         places: List<Place>,
         s: Settings,
         loc: Location?,
-        shops: List<RegionShop>,
-    ): List<HomeSectionData> {
+        zuordnung: Map<Long, KartenFilialen>,
+    ): HomeState {
         val active = Sorting.sort(all.filter { !it.isArchived() }, s.sort)
-
-        // Entfernung je Karte zur nächsten Filiale: gespeicherte Filialen + regionale Offline-Daten
-        val distances = mutableMapOf<Long, Double>()
+        val naehe = HashMap<Long, ShownCard>()
         if (loc != null && s.locationEnabled) {
-            for (p in places) {
-                val d = distanceMeters(loc.latitude, loc.longitude, p.lat, p.lon)
-                distances.merge(p.cardId, d) { a, b -> minOf(a, b) }
-            }
-            val matchers = active.map { OsmSearch.matcher(it) }
-            for (shop in shops) {
-                val d = distanceMeters(loc.latitude, loc.longitude, shop.lat, shop.lon)
-                if (d > s.radiusMeters) continue
-                for (m in matchers) {
-                    if (m.matches(shop)) {
-                        distances.merge(m.card.id, d) { a, b -> minOf(a, b) }
+            val eigene = places.groupBy { it.cardId }
+            for (c in active) {
+                var best: ShownCard? = null
+                val f = zuordnung[c.id]
+                if (f != null) {
+                    f.daten.naechste(f.nummern, loc.latitude, loc.longitude, 1).firstOrNull()?.let {
+                        // Bei PAYBACK & Co. ist wichtiger, bei welchem Partner man steht
+                        val wo = if (f.zuordnung.vorlage?.partner?.isNotEmpty() == true) it.name else it.strasse
+                        best = ShownCard(c, it.meter, wo.ifBlank { null })
                     }
                 }
+                eigene[c.id].orEmpty().forEach { p ->
+                    val m = distanceMeters(loc.latitude, loc.longitude, p.lat, p.lon)
+                    if (m < (best?.distance ?: Double.MAX_VALUE)) best = ShownCard(c, m, p.label.ifBlank { null })
+                }
+                best?.takeIf { (it.distance ?: 0.0) <= ANZEIGE_BIS_M }?.let { naehe[c.id] = it }
             }
         }
-        val nearby = active
-            .mapNotNull { c -> distances[c.id]?.takeIf { it <= s.radiusMeters }?.let { ShownCard(c, it) } }
-            .sortedBy { it.distance }
+        val grenze = erkennungsGrenze(s, loc)
+        val nearby = active.mapNotNull { naehe[it.id] }.filter { it.distance!! <= grenze }.sortedBy { it.distance }
 
-        return s.sections.filter { it.visible }.mapNotNull { section ->
+        val sections = s.sections.filter { it.visible }.mapNotNull { section ->
             val list = when (section.key) {
                 SectionKey.RECOMMENDED -> {
                     val best = nearby.firstOrNull()
-                        ?: Sorting.sort(active, SortMode.SMART).firstOrNull { it.useCount > 0 }?.let { ShownCard(it) }
+                        ?: Sorting.sort(active, SortMode.SMART).firstOrNull { it.useCount > 0 }?.let { naehe[it.id] ?: ShownCard(it) }
                     listOfNotNull(best)
                 }
                 SectionKey.NEARBY -> nearby
-                SectionKey.FAVORITES -> active.filter { it.favorite }.map { ShownCard(it, distances[it.id]) }
-                SectionKey.ALL -> active.map { ShownCard(it, distances[it.id]) }
+                SectionKey.FAVORITES -> active.filter { it.favorite }.map { naehe[it.id] ?: ShownCard(it) }
+                SectionKey.ALL -> active.map { naehe[it.id] ?: ShownCard(it) }
             }
             if (list.isEmpty()) null else HomeSectionData(section.key, list)
         }
+        return HomeState(sections, naehe.values.minByOrNull { it.distance!! }, nearby.size)
     }
+
+    /**
+     * Bis zu welcher Entfernung gilt eine Filiale als „in der Nähe“?
+     * Eingestellter Radius plus die Ungenauigkeit der Ortung (höchstens 150 m extra).
+     */
+    private fun erkennungsGrenze(s: Settings, loc: Location?): Double =
+        s.radiusMeters + (loc?.accuracy ?: 0f).coerceIn(0f, 150f).toDouble()
 
     // --- Karten ---
 
@@ -211,178 +317,106 @@ class CardViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Standort ---
 
-    /** Läuft gerade eine Standortermittlung? Dann hängen sich weitere Aufrufe daran an. */
-    private var locateJob: kotlinx.coroutines.Job? = null
+    private var ortungJob: Job? = null
+    private var ortungNutzer = 0
 
-    /** Läuft gerade eine Online-Filialsuche? (getrennt vom Standort, damit das Lade-Symbol nicht hängt) */
-    private var osmJob: kotlinx.coroutines.Job? = null
+    /** Solange ein Bildschirm mit Standortbezug sichtbar ist, läuft die Ortung mit. */
+    fun ortungStart() {
+        ortungNutzer++
+        rechteGeprueft.value++
+        ortungAnpassen()
+    }
+
+    fun ortungStopp() {
+        ortungNutzer = (ortungNutzer - 1).coerceAtLeast(0)
+        ortungAnpassen()
+    }
+
+    /** Nach geänderter Berechtigung oder Einstellung aufrufen. */
+    fun ortungNeuPruefen() {
+        rechteGeprueft.value++
+        ortungJob?.cancel()
+        ortungJob = null
+        ortungAnpassen()
+    }
+
+    private fun ortungAnpassen() {
+        val app = getApplication<Application>()
+        val soll = ortungNutzer > 0 && settingsStore.current.locationEnabled && Ortung.freigabe(app) != Freigabe.KEINE
+        if (!settingsStore.current.locationEnabled) location.value = null
+        if (!soll) {
+            ortungJob?.cancel()
+            ortungJob = null
+        } else if (ortungJob?.isActive != true) {
+            // Höchstens 90 Sekunden alter Standort gilt beim Öffnen sofort, dann wird laufend neu gemessen
+            if (location.value == null) Ortung.letzter?.takeIf { Ortung.alterMs(it) < Ortung.FRISCH_MS }?.let { location.value = it }
+            ortungJob = viewModelScope.launch {
+                Ortung.laufend(app).catch { }.collect { uebernimm(it) }
+            }
+        }
+    }
+
+    private fun uebernimm(neu: Location) {
+        if (Ortung.besser(neu, location.value)) location.value = neu
+    }
 
     /**
-     * Holt einen frischen Standort und startet bei Bedarf die Online-Filialsuche im Hintergrund.
-     * [onDone] wird IMMER aufgerufen – auch wenn der Standort aus ist, gerade schon ermittelt wird
-     * oder ein Fehler auftritt. Das Pull-to-refresh-Symbol verlässt sich darauf.
+     * Nach unten ziehen: Standort wirklich neu messen, ohne Zwischenspeicher.
+     * [onDone] wird IMMER aufgerufen – darauf verlässt sich das Lade-Symbol.
      */
-    fun refreshLocation(forceOsm: Boolean = false, onDone: (() -> Unit)? = null) {
-        val s = settingsStore.current
-        if (!s.locationEnabled) {
-            location.value = null
-            locationStatus.value = null
-            isRefreshing.value = false
-            onDone?.invoke()
+    fun standortNeuMessen(onDone: () -> Unit) {
+        val app = getApplication<Application>()
+        rechteGeprueft.value++
+        if (!settingsStore.current.locationEnabled || Ortung.freigabe(app) == Freigabe.KEINE || !Ortung.eingeschaltet(app)) {
+            onDone()
             return
         }
-        val running = locateJob
-        if (running != null && running.isActive) {
-            // Schon unterwegs (z. B. durch das Öffnen der App) → nur auf das Ende warten
+        if (misstGerade.value) {
             viewModelScope.launch {
-                running.join()
-                // Beim Ziehen soll die Online-Suche trotzdem erzwungen werden
-                val loc = location.value
-                if (forceOsm && loc != null && settingsStore.current.osmEnabled && osmJob?.isActive != true) {
-                    osmJob = viewModelScope.launch { searchOsm(loc, true) }
-                }
-                onDone?.invoke()
+                misstGerade.first { !it }
+                onDone()
             }
             return
         }
-        isRefreshing.value = true
-        locateJob = viewModelScope.launch {
+        misstGerade.value = true
+        viewModelScope.launch {
             try {
-                locationStatus.value = "Standort wird ermittelt …"
-                when (val result = LocationHelper.request(getApplication())) {
-                    is LocationHelper.Result.Failed -> {
-                        locationStatus.value = result.message
-                    }
-                    is LocationHelper.Result.Ok -> {
-                        location.value = result.location
-                        recommendedState.value = OsmSearch.stateAt(result.location.latitude, result.location.longitude)
-                        locationStatus.value = null
-                        // Online-Suche getrennt starten – sie kann lange dauern und soll das Laden nicht blockieren
-                        if (settingsStore.current.osmEnabled && osmJob?.isActive != true) {
-                            osmJob = viewModelScope.launch { searchOsm(result.location, forceOsm) }
-                        }
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                locationStatus.value = "Standort konnte nicht ermittelt werden."
+                Ortung.neu(app)?.let { uebernimm(it) }
             } finally {
-                isRefreshing.value = false
-                onDone?.invoke()
+                misstGerade.value = false
+                ortungAnpassen()
+                onDone()
             }
-        }
-    }
-
-    /** Ermittelt einmalig das Bundesland am aktuellen Standort (für den Download-Dialog). */
-    fun detectState(onDone: (Region?) -> Unit) {
-        viewModelScope.launch {
-            val loc = LocationHelper.current(getApplication())
-            val state = loc?.let { OsmSearch.stateAt(it.latitude, it.longitude) }
-            if (state != null) recommendedState.value = state
-            onDone(state)
-        }
-    }
-
-    /**
-     * Online-Suche wie in HuCard: höchstens alle 15 Minuten ein Versuch,
-     * und dasselbe Gebiet nur einmal am Tag. Gefundene Filialen bleiben gespeichert.
-     */
-    private suspend fun searchOsm(loc: Location, force: Boolean) {
-        val s = settingsStore.current
-        val now = System.currentTimeMillis()
-        val area = String.format(java.util.Locale.US, "%.3f,%.3f/%d", loc.latitude, loc.longitude, s.radiusMeters + 150)
-        if (!force) {
-            if (now - settingsStore.osmLastTry < 15 * 60 * 1000) return
-            if (area == settingsStore.osmArea && now - settingsStore.osmLastTime < 24 * 60 * 60 * 1000) return
-        }
-        val active = dao.getAll().filter { !it.isArchived() }
-        if (active.isEmpty()) return
-        settingsStore.osmLastTry = now
-        locationStatus.value = "Online-Filialsuche läuft …"
-        try {
-            val found = OsmSearch.search(loc.latitude, loc.longitude, s.radiusMeters, active)
-            // Nur neue Treffer speichern – bereits bekannte Filialen bleiben
-            val existing = dao.getAllPlaces().filter { it.automatic }
-                .map { Triple(it.cardId, Math.round(it.lat * 1e4), Math.round(it.lon * 1e4)) }.toSet()
-            val fresh = found.filter { Triple(it.cardId, Math.round(it.lat * 1e4), Math.round(it.lon * 1e4)) !in existing }
-                .distinctBy { Triple(it.cardId, Math.round(it.lat * 1e4), Math.round(it.lon * 1e4)) }
-            if (existing.size + fresh.size <= 2500) dao.insertPlaces(fresh)
-            settingsStore.osmArea = area
-            settingsStore.osmLastTime = now
-            val matchedCards = found.map { it.cardId }.distinct().size
-            locationStatus.value = if (found.isEmpty()) "Keine passenden Filialen im Suchradius."
-            else "Online gefunden: $matchedCards Karte(n) mit Filiale in der Nähe."
-        } catch (e: Exception) {
-            locationStatus.value = "Online-Filialsuche gerade nicht erreichbar (${e.localizedMessage ?: e.javaClass.simpleName})."
-        }
-    }
-
-    /** Lädt alle Geschäfte, Bahnhöfe und Tankstellen eines Bundeslandes offline herunter. */
-    fun downloadRegion(state: Region, onDone: (String) -> Unit) {
-        if (downloadProgress.value != null) return
-        viewModelScope.launch {
-            val app = getApplication<Application>()
-            val active = dao.getAll().filter { !it.isArchived() }
-            if (active.isEmpty()) {
-                onDone("Lege zuerst Karten an – BonusBuddy lädt dann deren Filialen.")
-                return@launch
-            }
-            downloadProgress.value = DownloadProgress(0, 1)
-            val msg = try {
-                val res = OsmSearch.downloadArea(app, state.box, active) { done, total ->
-                    downloadProgress.value = DownloadProgress(done, total)
-                }
-                this@CardViewModel.region.value = OsmSearch.loadRegion(app)
-                downloadedCount.value = OsmSearch.downloadedCount(app)
-                val failHint = if (res.failedTiles > 0) " (${res.failedTiles} von ${res.tiles} Kacheln hat der Server abgelehnt)" else ""
-                when {
-                    res.total == 0 -> "Der Server hat keine Geschäfte geliefert$failHint. Bitte später erneut versuchen."
-                    res.matched == 0 -> "${res.total} Geschäfte gespeichert, aber keines passt zu deinen Kartennamen$failHint."
-                    else -> "${res.matched} passende Filialen gespeichert (von ${res.total} Geschäften im Gebiet)$failHint – „In der Nähe“ geht jetzt offline."
-                }
-            } catch (e: Exception) {
-                "Download nicht möglich (${e.localizedMessage ?: e.javaClass.simpleName}). Vorhandene Daten bleiben."
-            } finally {
-                downloadProgress.value = null
-            }
-            onDone(msg)
         }
     }
 
     // --- Filial-Check ---
 
     /**
-     * Prüft für jede Karte: Welche Filialen kennt BonusBuddy (offline, gespeichert),
-     * wie weit ist die nächste weg, und ist die passende Original-App verknüpft/installiert?
+     * Prüft für jede Karte: Wonach wird gesucht, wo sind die nächsten Filialen,
+     * und ist die passende Original-App verknüpft und installiert?
      */
-    suspend fun branchCheck(): BranchCheck = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+    suspend fun branchCheck(): BranchCheck = withContext(Dispatchers.Default) {
         val app = getApplication<Application>()
         val pm = app.packageManager
         val s = settingsStore.current
         val loc = location.value
-        val shops = region.value
-        val allPlaces = dao.getAllPlaces()
+        val d = daten.value
+        val grenze = erkennungsGrenze(s, loc)
+        val eigene = dao.getAllPlaces().groupBy { it.cardId }
         val active = Sorting.sort(dao.getAll().filter { !it.isArchived() }, SortMode.NAME)
         val reports = active.map { card ->
-            val m = OsmSearch.matcher(card)
-            val matching = shops.filter { m.matches(it) }
-            val saved = allPlaces.filter { it.cardId == card.id }
-            var nearestName: String? = null
-            var nearestDist: Double? = null
-            if (loc != null) {
-                matching.forEach { shop ->
-                    val d = distanceMeters(loc.latitude, loc.longitude, shop.lat, shop.lon)
-                    if (nearestDist == null || d < nearestDist!!) { nearestDist = d; nearestName = shop.name }
-                }
-                saved.forEach { p ->
-                    val d = distanceMeters(loc.latitude, loc.longitude, p.lat, p.lon)
-                    if (nearestDist == null || d < nearestDist!!) { nearestDist = d; nearestName = p.label.ifBlank { "eigene Filiale" } }
-                }
+            val f = d?.let { filialenVon(it, card) }
+            val saved = eigene[card.id].orEmpty()
+            val naechste = if (loc == null) emptyList() else {
+                val ausDaten = if (d == null || f == null) emptyList() else d.naechste(f.nummern, loc.latitude, loc.longitude, 3)
+                    .map { Filiale(it.name, it.strasse, it.meter) }
+                val selbst = saved.map { Filiale(it.label.ifBlank { "Eigene Filiale" }, "selbst eingetragen", distanceMeters(loc.latitude, loc.longitude, it.lat, it.lon)) }
+                (ausDaten + selbst).sortedBy { it.meter }.take(3)
             }
             val installed = { pkg: String -> runCatching { pm.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false) }
             val linked = card.packageName
-            val knownPkgs = m.provider?.packages ?: emptyList()
+            val knownPkgs = f?.zuordnung?.vorlage?.packages ?: emptyList()
             val appStatus = when {
                 linked != null && installed(linked) -> AppStatus.OK
                 linked != null -> AppStatus.LINKED_MISSING
@@ -390,37 +424,35 @@ class CardViewModel(app: Application) : AndroidViewModel(app) {
                 knownPkgs.isNotEmpty() -> AppStatus.NOT_INSTALLED
                 else -> AppStatus.NONE
             }
-            val problem = when {
-                card.poiType == null && !m.byName ->
-                    "Für dieses Programm gibt es keine eigenen Geschäfte. Trage Filialen selbst ein oder wähle im Editor einen Ort-Typ."
-                matching.isEmpty() && saved.isEmpty() ->
-                    "Keine Filiale bekannt. Lade dein Bundesland unter „Offline-Filialdaten“ herunter oder trage die Filiale im Editor ein."
-                loc == null -> null
-                nearestDist != null && nearestDist!! > s.radiusMeters ->
-                    "Nächste Filiale liegt außerhalb deines Erkennungsradius (${s.radiusMeters} m) – deshalb noch nicht „In der Nähe“."
-                else -> null
-            }
             BranchReport(
                 card = card,
-                template = m.provider?.name,
-                searchFor = m.description,
-                offline = matching.size,
-                saved = saved.size,
-                nearestName = nearestName,
-                nearestMeters = nearestDist,
+                suche = f?.zuordnung?.beschreibung.orEmpty(),
+                anzahl = f?.nummern?.size ?: 0,
+                eigene = saved.size,
+                naechste = naechste,
+                inDerNaehe = naechste.firstOrNull()?.let { it.meter <= grenze } == true,
                 appStatus = appStatus,
-                knownApp = knownPkgs.firstOrNull(),
-                problem = problem,
+                knownApp = knownPkgs.firstOrNull(installed) ?: knownPkgs.firstOrNull(),
             )
+        }.sortedBy { it.naechste.firstOrNull()?.meter ?: Double.MAX_VALUE }
+        val umgebung = if (d == null || loc == null) emptyList()
+        else d.umgebung(loc.latitude, loc.longitude, 1_000.0, 60).map { Filiale(it.name, it.strasse, it.meter) }
+        BranchCheck(reports, d?.anzahl ?: 0, d?.stand ?: 0, umgebung)
+    }
+
+    /** Vorschau im Editor: Wie viele Filialen findet dieser Name, und wo ist die nächste? */
+    suspend fun filialVorschau(name: String, paket: String?, ortTyp: String?, suche: String?): String = withContext(Dispatchers.Default) {
+        val d = daten.value ?: return@withContext "Filialdaten werden geladen …"
+        if (name.isBlank() && suche.isNullOrBlank() && ortTyp == null) return@withContext ""
+        val f = filialenVon(d, name, paket, ortTyp, suche)
+        if (f.nummern.isEmpty()) {
+            return@withContext if (f.zuordnung.leer) "Für diese Karte ist kein Geschäft hinterlegt. Trage unten ein, wie der Laden heißt."
+            else "Keine Filiale namens „${f.zuordnung.beschreibung}“ gefunden. Trage unten ein, wie der Laden heißt."
         }
-        BranchCheck(
-            reports = reports,
-            offlinePlaces = shops.size,
-            downloaded = downloadedCount.value,
-            hasLocation = loc != null,
-            locationEnabled = s.locationEnabled,
-            radius = s.radiusMeters,
-        )
+        val loc = location.value ?: Ortung.letzter
+        val n = loc?.let { d.naechste(f.nummern, it.latitude, it.longitude, 1).firstOrNull() }
+        zahl(f.nummern.size) + (if (f.nummern.size == 1) " Filiale" else " Filialen") + " in Deutschland" +
+            (n?.let { "\nNächste: " + listOf(it.name, it.strasse).filter { t -> t.isNotBlank() }.joinToString(", ") + " – " + formatDistance(it.meter) } ?: "")
     }
 
     /** Verknüpft die installierte Original-App mit der Karte (aus dem Filial-Check). */
@@ -431,28 +463,14 @@ class CardViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Heruntergeladene Offline-Region löschen. */
-    fun clearRegion(onDone: (String) -> Unit) {
-        viewModelScope.launch {
-            OsmSearch.clearDownloaded(getApplication())
-            region.value = OsmSearch.loadRegion(getApplication())
-            downloadedCount.value = 0
-            onDone("Heruntergeladene Offline-Filialen gelöscht.")
-        }
-    }
-
-    /** Alle online gefundenen Filialen vergessen (eigene Filialen bleiben). */
-    fun clearOsmPlaces() {
-        viewModelScope.launch {
-            dao.deleteAutomaticPlaces()
-            settingsStore.osmArea = ""
-            settingsStore.osmLastTry = 0
-        }
+    private companion object {
+        /** Weiter entfernte Filialen werden auf der Karte nicht mehr angezeigt. */
+        const val ANZEIGE_BIS_M = 50_000.0
     }
 }
 
-/** Fortschritt des Regions-Downloads. */
-data class DownloadProgress(val done: Int, val total: Int)
+/** 3265 → „3.265“ */
+fun zahl(n: Int): String = String.format(java.util.Locale.GERMANY, "%,d", n)
 
 enum class AppStatus(val label: String) {
     OK("Original-App verknüpft und installiert"),
@@ -462,25 +480,27 @@ enum class AppStatus(val label: String) {
     NONE("Keine Original-App hinterlegt"),
 }
 
+data class Filiale(val name: String, val strasse: String, val meter: Double)
+
 /** Ergebnis des Filial-Checks für eine Karte. */
 data class BranchReport(
     val card: Card,
-    val template: String?,
-    val searchFor: String,
-    val offline: Int,
-    val saved: Int,
-    val nearestName: String?,
-    val nearestMeters: Double?,
+    /** Wonach gesucht wird, z. B. „Lidl“ */
+    val suche: String,
+    /** Filialen in ganz Deutschland */
+    val anzahl: Int,
+    /** selbst eingetragene Filialen */
+    val eigene: Int,
+    val naechste: List<Filiale>,
+    val inDerNaehe: Boolean,
     val appStatus: AppStatus,
     val knownApp: String?,
-    val problem: String?,
 )
 
 data class BranchCheck(
     val reports: List<BranchReport>,
-    val offlinePlaces: Int,
-    val downloaded: Int,
-    val hasLocation: Boolean,
-    val locationEnabled: Boolean,
-    val radius: Int,
+    val orte: Int,
+    val stand: Int,
+    /** Was BonusBuddy im Umkreis von 1 km kennt – auch ohne passende Karte */
+    val umgebung: List<Filiale>,
 )

@@ -13,8 +13,8 @@ android {
         applicationId = "de.privat.kartenfach"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.12.0"
+        versionCode = 17
+        versionName = "0.13.0"
     }
 
     // Fester Signaturschlüssel – damit sich jede neue Version über die alte installieren lässt
@@ -112,6 +112,11 @@ dependencies {
     // Barcode-Erkennung (Modell ist in der App enthalten, funktioniert offline)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+
+    // Genaue Ortung (Google Play-Dienste; ohne sie nutzt die App die Android-eigene Ortung)
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+
+    testImplementation("junit:junit:4.13.2")
 
     // Farben aus Logos auslesen
     implementation("androidx.palette:palette-ktx:1.0.0")

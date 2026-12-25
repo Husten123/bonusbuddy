@@ -22,6 +22,14 @@ data class Provider(
     val storeNames: List<String> = emptyList(),
     /** Filialnamen, die trotz ähnlichem Namen NICHT dazugehören (z. B. Globus ≠ Globus Baumarkt). */
     val exclude: List<String> = emptyList(),
+    /** Erlaubte Geschäftsarten (OpenStreetMap), damit z. B. „Adler“ Mode findet und keine Adler-Apotheke. null = alle. */
+    val arten: Set<String>? = null,
+    /** Andere Namen derselben Karte/App, nur zum Erkennen der Karte (nicht für die Filialsuche). */
+    val aliases: List<String> = emptyList(),
+    /** Programme ohne eigene Läden (PAYBACK): Namen der Vorlagen, bei denen die Karte gilt. */
+    val partner: List<String> = emptyList(),
+    /** Gilt an allen Orten dieser Art, z. B. „railway“ = jeder Bahnhof. */
+    val allePlaetze: String? = null,
 )
 
 object Providers {
@@ -39,7 +47,107 @@ object Providers {
     private const val BUCH = "Bücher, Spielwaren & Süßes"
     private const val ESSEN = "Restaurants, Bäcker & Cafés"
     private const val FREIZEIT = "Optik, Kino & Freizeit"
+    private const val AUTO = "Werkstatt & Reifen"
     private const val SONSTIGES = "Sonstige Karten (Vorlagen)"
+
+    /** Welche Geschäftsarten (OpenStreetMap „shop=…“ / „amenity=…“) zu einer Kategorie passen. */
+    private val ARTEN: Map<String, Set<String>> = mapOf(
+        SUPERMARKT to setOf("supermarket", "convenience", "beverages", "wholesale", "department_store", "mall", "general", "health_food", "food", "deli"),
+        GETRAENKE to setOf("beverages", "alcohol", "wine", "supermarket", "convenience"),
+        DROGERIE to setOf("chemist", "perfumery", "cosmetics", "department_store", "mall"),
+        TIER to setOf("pet", "pet_food", "garden_centre", "doityourself", "agrarian", "country_store", "florist", "supermarket", "general"),
+        BAU to setOf("doityourself", "garden_centre", "hardware", "building_materials", "interior_decoration", "carpet", "flooring", "curtain", "tiles", "paint", "variety_store", "houseware"),
+        MOEBEL to setOf("furniture", "interior_decoration", "houseware", "bed", "kitchen", "variety_store", "department_store", "general", "gift", "household_linen", "convenience", "supermarket"),
+        TANKEN to setOf("fuel"),
+        AUTO to setOf("car_repair", "tyres", "car_service"),
+        MODE to setOf("clothes", "shoes", "sports", "outdoor", "department_store", "boutique", "fabric", "baby_goods", "bag", "fashion_accessories", "underwear", "leather", "variety_store", "general", "convenience", "houseware"),
+        TECHNIK to setOf("electronics", "hifi", "electrical", "computer", "appliance", "mobile_phone", "radiotechnics"),
+        BUCH to setOf("books", "stationery", "toys", "confectionery", "chocolate", "gift", "department_store", "variety_store", "baby_goods", "tea", "newsagent"),
+        ESSEN to setOf("fast_food", "restaurant", "cafe", "bakery", "ice_cream", "coffee", "pastry", "food"),
+        FREIZEIT to setOf("optician", "cinema", "hearing_aids", "fitness_centre"),
+    )
+
+    /** Abweichungen einzelner Vorlagen von den Geschäftsarten ihrer Kategorie. */
+    private val ARTEN_EINZELN: Map<String, Set<String>> = mapOf(
+        "DocMorris" to setOf("pharmacy"),
+        "easyApotheke" to setOf("pharmacy"),
+        "Rituals" to setOf("cosmetics", "perfumery", "beauty", "gift", "clothes", "chemist"),
+        "ADAC" to setOf("travel_agency", "car_service", "car_repair", "insurance", "driving_school"),
+        "Tchibo" to setOf("coffee", "cafe", "department_store", "general", "clothes", "variety_store"),
+        "TEDi" to setOf("variety_store", "department_store", "general", "convenience", "clothes", "supermarket", "gift", "yes"),
+        "Woolworth" to setOf("variety_store", "department_store", "general", "convenience", "clothes", "supermarket", "chemist"),
+        "Pepco" to setOf("clothes", "variety_store", "department_store"),
+        "Action" to setOf("variety_store", "department_store", "general", "houseware", "supermarket", "convenience"),
+        "DEPOT" to setOf("interior_decoration", "houseware", "department_store", "variety_store", "gift"),
+        "porta" to setOf("furniture"),
+        "ROLLER" to setOf("furniture"),
+        "POCO" to setOf("furniture", "interior_decoration", "doityourself"),
+        "Matratzen Concord" to setOf("bed", "furniture"),
+        "Adler" to setOf("clothes"),
+        "Bonita" to setOf("clothes", "boutique"),
+        "CHRIST" to setOf("jewelry", "watches"),
+        "Pandora" to setOf("jewelry", "fashion_accessories"),
+        "Bijou Brigitte" to setOf("jewelry", "fashion_accessories"),
+        "Görtz" to setOf("shoes"),
+        "Louis Motorrad" to setOf("motorcycle", "motorcycle_parts", "motorcycle_accessories"),
+        "Little John Bikes" to setOf("bicycle"),
+        "Fielmann" to setOf("optician", "hearing_aids"),
+        "Apollo Optik" to setOf("optician"),
+        "pro optik" to setOf("optician"),
+        "UCI Kinowelt" to setOf("cinema"),
+        "CineStar" to setOf("cinema"),
+        "CinemaxX" to setOf("cinema"),
+        "Cineplex" to setOf("cinema"),
+        "Blume 2000" to setOf("florist"),
+        "Jacques' Wein-Depot" to setOf("wine", "alcohol", "beverages"),
+    )
+
+    /** Andere Namen, unter denen Karte oder App auftauchen. */
+    private val ALIASES: Map<String, List<String>> = mapOf(
+        "DB BahnBonus" to listOf("BahnBonus", "DB Navigator", "BahnCard", "Deutsche Bahn", "Bahn", "DB"),
+        "Netto Marken-Discount" to listOf("Netto"),
+        "EDEKA" to listOf("Edeka Genuss+", "Genuss+"),
+        "Fressnapf Friends" to listOf("Maxizoo"),
+        "C&A" to listOf("CundA"),
+        "H&M" to listOf("H&M Member", "HM"),
+        "ALDI" to listOf("Mein ALDI"),
+        "Kaufland Card" to listOf("K-Card", "K Card", "Kaufland K-Card"),
+        "ROSSMANN" to listOf("Rossmann Drogerie"),
+        "dm" to listOf("Mein dm", "dm Drogerie"),
+        "PAYBACK" to listOf("Payback Pay"),
+        "MediaMarkt" to listOf("myMediaMarkt"),
+        "Saturn" to listOf("mySaturn"),
+        "McDonald's" to listOf("MyMcDonald's", "Mc Donalds", "Mc Donald's"),
+        "toom" to listOf("toom Baumarkt"),
+        "Aral" to listOf("meinAral"),
+        "TotalEnergies" to listOf("Circle K", "Total"),
+        "Ernsting's family" to listOf("Ernstings"),
+    )
+
+    /** Mehrpartner-Programme: Die Karte wird bei diesen Vorlagen vorgeschlagen (PAYBACK: Stand Dezember 2026). */
+    private val PARTNER: Map<String, List<String>> = mapOf(
+        "PAYBACK" to listOf(
+            "dm", "EDEKA", "Netto Marken-Discount", "Marktkauf", "Aral", "C&A", "Fressnapf Friends", "Thalia", "Apollo Optik",
+            "Alnatura", "Dehner", "trinkgut", "Hol' ab!", "TeeGschwendner", "Schuh-Mann",
+        ),
+    )
+
+    /** Vorlagen, die an jedem Ort einer Art gelten. */
+    private val ALLE_PLAETZE = mapOf("DB BahnBonus" to "railway")
+
+    /** Alltagswörter und Familiennamen – nur als vollständiger Kartenname erkennen, nicht mitten im Text. */
+    private val MEHRDEUTIG = setOf(
+        "star", "total", "action", "combi", "depot", "hit", "christ", "adler", "roller", "hammer", "apollo", "saturn", "conrad",
+        "esprit", "porta", "globus", "pandora", "pieper", "jet", "nordsee", "bonita", "muller", "expert", "norma", "konsum", "markant",
+        "logo", "classic", "raiffeisen", "sprint", "orion", "louis", "metro", "lindt", "kamps", "netto", "westfalen", "junge", "elan",
+    )
+
+    /** Zusätze in Karten- und App-Namen, die nichts über das Geschäft sagen. */
+    private val FUELLWOERTER = setOf(
+        "mein", "meine", "my", "app", "karte", "kundenkarte", "kundenkarten", "vorteilskarte", "clubkarte", "bonuskarte", "card", "bonus",
+        "plus", "club", "friends", "treue", "rewards", "member", "membership", "coupons", "coupon", "angebote", "deutschland", "online",
+        "gutschein", "pass", "digital", "digitale", "vorteil", "vorteile", "vorteilsclub", "+",
+    )
 
     /** Paketnamen der Original-Apps. */
     private val PACKAGES: Map<String, List<String>> = mapOf(
@@ -52,7 +160,6 @@ object Providers {
         "Globus" to listOf("de.globus.meinglobus"),
         "ALDI" to listOf("de.aldiNord.android", "de.apptiv.business.android.aldi_de"),
         "PAYBACK" to listOf("de.payback.client.android"),
-        "DeutschlandCard" to listOf("de.deutschlandcard.app"),
         "DB BahnBonus" to listOf("de.hafas.android.db"),
         "ROSSMANN" to listOf("de.rossmann.app.android"),
         "dm" to listOf("de.dm.meindm.android"),
@@ -95,7 +202,8 @@ object Providers {
         "REWE Bonus" to listOf("REWE", "REWE City", "REWE Center", "REWE to go"),
         "Lidl Plus" to listOf("Lidl"),
         "Kaufland Card" to listOf("Kaufland"),
-        "Netto Marken-Discount" to listOf("Netto Marken-Discount", "Netto"),
+        "Netto Marken-Discount" to listOf("Netto Marken-Discount", "Netto City", "Netto Getränke-Discount"),
+        "Netto (mit dem Hund)" to listOf("Netto"),
         "PENNY" to listOf("Penny", "Penny Markt", "PENNY Markt"),
         "ALDI" to listOf("ALDI", "Aldi Nord", "Aldi Süd", "ALDI SÜD", "ALDI Nord"),
         "NP-Markt" to listOf("NP", "NP-Markt", "NP Markt"),
@@ -105,11 +213,26 @@ object Providers {
         "denn's Biomarkt" to listOf("denn's Biomarkt", "denns BioMarkt", "denn's"),
         "METRO" to listOf("METRO", "Metro Großmarkt"),
         "SELGROS" to listOf("Selgros", "SELGROS cash & carry"),
-        "DB BahnBonus" to listOf("DB Reisezentrum", "DB Reisebüro", "DB Lounge"),
         "dm" to listOf("dm", "dm-drogerie markt", "dm drogerie markt"),
         "Müller" to listOf("Müller", "Drogerie Müller", "Müller Drogerie"),
         "BUDNI" to listOf("BUDNI", "Budnikowsky"),
         "Apotheken-Kundenkarte" to emptyList(),
+        "SHOP APOTHEKE" to emptyList(),
+        "Pieper" to listOf("Pieper", "Parfümerie Pieper"),
+        "Thalia" to listOf("Thalia", "Mayersche", "Thalia Mayersche"),
+        "Sconto" to listOf("Sconto", "Sconto Möbel Sofort"),
+        "Hol' ab!" to listOf("Hol' ab", "Hol ab", "Hol'ab"),
+        "Schuh-Mann" to listOf("Schuh-Mann", "Schuh Mann"),
+        "Söstrene Grene" to listOf("Søstrene Grene", "Sostrene Grene"),
+        "A.T.U" to listOf("A.T.U", "ATU", "Auto-Teile-Unger"),
+        "McFIT" to listOf("McFit"),
+        "OIL!" to listOf("OIL!", "OIL"),
+        "K+K" to listOf("K+K", "K + K"),
+        "Louis Motorrad" to listOf("Louis", "Louis Motorrad"),
+        "eyes + more" to listOf("eyes + more"),
+        "Westfalen" to listOf("Westfalen"),
+        "Raiffeisen Tankstelle" to listOf("Raiffeisen"),
+        "Reformhaus" to listOf("Reformhaus", "VITALIA Reformhaus", "Vitalia"),
         "Fressnapf Friends" to listOf("Fressnapf", "Maxi Zoo", "Fressnapf XXL"),
         "DAS FUTTERHAUS" to listOf("Das Futterhaus", "Futterhaus"),
         "Zoo & Co." to listOf("Zoo & Co.", "Zoo & Co", "Zoo und Co"),
@@ -124,7 +247,7 @@ object Providers {
         "JYSK" to listOf("JYSK", "Dänisches Bettenlager"),
         "Thomas Philipps" to listOf("Thomas Philipps"),
         "Mäc-Geiz" to listOf("Mäc-Geiz", "Mäc Geiz"),
-        "TotalEnergies" to listOf("TotalEnergies", "Total"),
+        "TotalEnergies" to listOf("TotalEnergies", "Total", "Circle K"),
         "Eni" to listOf("Eni", "Agip"),
         "ORLEN" to listOf("ORLEN", "Star"),
         "ADAC" to listOf("ADAC"),
@@ -151,14 +274,14 @@ object Providers {
         "UCI Kinowelt" to listOf("UCI", "UCI Kinowelt"),
         "Miles & More" to emptyList(),
         "PAYBACK" to emptyList(),
-        "DeutschlandCard" to emptyList(),
+        "DB BahnBonus" to emptyList(),
     )
 
     /** Filialnamen, die trotz ähnlichem Namen nicht zur Karte gehören. */
     private val EXCLUDE: Map<String, List<String>> = mapOf(
         "Globus" to listOf("Globus Baumarkt"),
-        "Netto Marken-Discount" to emptyList(),
-        "Müller" to listOf("Müller Bäckerei", "Bäckerei Müller", "Fleischerei Müller"),
+        "Netto (mit dem Hund)" to listOf("Netto Marken-Discount", "Netto City", "Netto Getränke-Discount"),
+        "Raiffeisen Tankstelle" to listOf("Raiffeisen-Markt", "Raiffeisenmarkt"),
     )
 
     /** Vorlagen ohne Filialen (allgemeine Karten wie Bibliotheksausweis). */
@@ -181,6 +304,10 @@ object Providers {
                 else -> listOf(stripSuffix(name))
             },
             exclude = EXCLUDE[name] ?: emptyList(),
+            arten = ARTEN_EINZELN[name] ?: ARTEN[category],
+            aliases = ALIASES[name] ?: emptyList(),
+            partner = PARTNER[name] ?: emptyList(),
+            allePlaetze = ALLE_PLAETZE[name],
         )
 
     /** „Takko Friends“ → „Takko“, „Kaufland Card“ → „Kaufland“. */
@@ -191,7 +318,6 @@ object Providers {
 
     val all: List<Provider> = listOf(
         p("PAYBACK", BONUS, 0xFF0046AA),
-        p("DeutschlandCard", BONUS, 0xFF0A6EB4),
         p("Miles & More", BONUS, 0xFF05164D, "miles & more"),
         p("DB BahnBonus", BONUS, 0xFFEC0016, "db"),
 
@@ -203,6 +329,7 @@ object Providers {
         p("Lidl Plus", SUPERMARKT, 0xFF0050AA, "lidl"),
         p("Kaufland Card", SUPERMARKT, 0xFFE10915),
         p("Netto Marken-Discount", SUPERMARKT, 0xFFFFD500),
+        p("Netto (mit dem Hund)", SUPERMARKT, 0xFFFFCC00, "netto+"),
         p("PENNY", SUPERMARKT, 0xFFCD1414),
         p("Globus", SUPERMARKT, 0xFF00843D),
         p("ALDI", SUPERMARKT, 0xFF00205B),
@@ -216,11 +343,25 @@ object Providers {
         p("Alnatura", SUPERMARKT, 0xFF8DB63C),
         p("METRO", SUPERMARKT, 0xFF002D72),
         p("SELGROS", SUPERMARKT, 0xFFE30613),
+        p("nahkauf", SUPERMARKT, 0xFFCC071E),
+        p("diska", SUPERMARKT, 0xFFE30613),
+        p("Konsum", SUPERMARKT, 0xFFE30613),
+        p("WASGAU", SUPERMARKT, 0xFF00843D),
+        p("K+K", SUPERMARKT, 0xFFE30613, "k+k"),
+        p("CAP", SUPERMARKT, 0xFFE30613),
+        p("Tante Enso", SUPERMARKT, 0xFF1E1E1E, "enso"),
+        p("Bio Company", SUPERMARKT, 0xFF6CA22C, "bio company"),
+        p("Reformhaus", SUPERMARKT, 0xFF00843D, "reformhaus"),
 
         p("Getränke Hoffmann", GETRAENKE, 0xFF00843D, "hoffmann"),
         p("trinkgut", GETRAENKE, 0xFFE30613),
         p("Fristo", GETRAENKE, 0xFF0066B3),
         p("Orterer", GETRAENKE, 0xFF003C7D),
+        p("Getränke Quelle", GETRAENKE, 0xFF0066B3, "getränke quelle"),
+        p("Hol' ab!", GETRAENKE, 0xFFE30613, "hol' ab"),
+        p("Markgrafen Getränkemarkt", GETRAENKE, 0xFF00305E, "markgrafen"),
+        p("Getränkeland", GETRAENKE, 0xFF00843D, "getränkeland"),
+        p("Jacques' Wein-Depot", GETRAENKE, 0xFF6B1F2A, "jacques"),
 
         p("ROSSMANN", DROGERIE, 0xFFC3002F),
         p("dm", DROGERIE, 0xFF002878),
@@ -235,6 +376,7 @@ object Providers {
         p("Apotheken-Kundenkarte", DROGERIE, 0xFFE30613, "apotheke"),
         p("DocMorris", DROGERIE, 0xFF00A13A),
         p("SHOP APOTHEKE", DROGERIE, 0xFF00A13A, "shop apotheke"),
+        p("easyApotheke", DROGERIE, 0xFFE2007A, "easyapotheke"),
 
         p("Fressnapf Friends", TIER, 0xFF5A9E2B),
         p("DAS FUTTERHAUS", TIER, 0xFF00843D, "futterhaus"),
@@ -243,6 +385,7 @@ object Providers {
         p("Dehner", TIER, 0xFF00843D),
         p("Pflanzen-Kölle", TIER, 0xFF00843D, "kölle"),
         p("Raiffeisen-Markt", TIER, 0xFF00843D, "raiffeisen"),
+        p("Blume 2000", TIER, 0xFF00843D, "blume"),
 
         p("OBI", BAU, 0xFFFF7E21),
         p("HORNBACH", BAU, 0xFFF7A600),
@@ -253,6 +396,7 @@ object Providers {
         p("Globus Baumarkt", BAU, 0xFFE30613, "globus baumarkt"),
         p("Hammer", BAU, 0xFFE30613),
         p("Sonderpreis Baumarkt", BAU, 0xFFE30613, "sonderpreis"),
+        p("tedox", BAU, 0xFFE30613),
 
         p("IKEA Family", MOEBEL, 0xFF0058A3),
         p("JYSK", MOEBEL, 0xFF143C8A),
@@ -275,6 +419,15 @@ object Providers {
         p("KODi", MOEBEL, 0xFFE30613),
         p("Mäc-Geiz", MOEBEL, 0xFFFFD500, "mäc"),
         p("Thomas Philipps", MOEBEL, 0xFFE30613, "thomas philipps"),
+        p("Pfennigpfeiffer", MOEBEL, 0xFFE30613),
+        p("EuroShop", MOEBEL, 0xFF003D7C, "euroshop"),
+        p("Jawoll", MOEBEL, 0xFFE30613),
+        p("Wreesmann", MOEBEL, 0xFFE30613),
+        p("Centershop", MOEBEL, 0xFFE30613),
+        p("Nanu-Nana", MOEBEL, 0xFFE2007A, "nanu"),
+        p("Söstrene Grene", MOEBEL, 0xFF4A4A4A, "grene"),
+        p("WMF", MOEBEL, 0xFF1E1E1E),
+        p("Matratzen Concord", MOEBEL, 0xFF003C7D, "matratzen concord"),
 
         p("Shell", TANKEN, 0xFFFFD500),
         p("Aral", TANKEN, 0xFF0063AF),
@@ -286,7 +439,18 @@ object Providers {
         p("ORLEN", TANKEN, 0xFFE30613),
         p("HEM", TANKEN, 0xFFE30613),
         p("bft", TANKEN, 0xFF0066B3),
+        p("Sprint", TANKEN, 0xFFE30613),
+        p("OIL!", TANKEN, 0xFFE30613, "oil!"),
+        p("Westfalen", TANKEN, 0xFFE30613),
+        p("Raiffeisen Tankstelle", TANKEN, 0xFF00843D, "raiffeisen"),
+        p("Hoyer", TANKEN, 0xFF003C7D),
+        p("Q1", TANKEN, 0xFF003C7D),
         p("ADAC", TANKEN, 0xFFFFCC00),
+
+        p("A.T.U", AUTO, 0xFFE30613, "atu"),
+        p("pitstop", AUTO, 0xFF1E1E1E),
+        p("Euromaster", AUTO, 0xFF00843D),
+        p("Vergölst", AUTO, 0xFFFFCC00),
 
         p("H&M", MODE, 0xFFE50010, "h&m"),
         p("C&A", MODE, 0xFF0D3D8A, "c&a"),
@@ -324,6 +488,25 @@ object Providers {
         p("Jack Wolfskin", MODE, 0xFFF7A600, "jack wolfskin"),
         p("Pandora", MODE, 0xFF1E1E1E),
         p("CHRIST", MODE, 0xFF1E1E1E),
+        p("Bijou Brigitte", MODE, 0xFF6B1F2A, "bijou brigitte"),
+        p("mister*lady", MODE, 0xFFE2007A, "mister"),
+        p("Jeans Fritz", MODE, 0xFF1A2E5A, "jeans fritz"),
+        p("engbers", MODE, 0xFF1E1E1E),
+        p("AWG-Modecenter", MODE, 0xFFE30613, "awg"),
+        p("Zeeman", MODE, 0xFFFFD500),
+        p("Modepark Röther", MODE, 0xFF1E1E1E, "röther"),
+        p("ONLY", MODE, 0xFF1E1E1E),
+        p("Vero Moda", MODE, 0xFF1E1E1E, "vero moda"),
+        p("Cecil", MODE, 0xFF1E1E1E),
+        p("Ulla Popken", MODE, 0xFF6B1F2A, "ulla popken"),
+        p("Camp David", MODE, 0xFF1A2E5A, "camp david"),
+        p("BabyOne", MODE, 0xFF0082C3),
+        p("Schuh-Mann", MODE, 0xFFE30613, "schuh-mann"),
+        p("Quick Schuh", MODE, 0xFFE30613, "quick schuh"),
+        p("Foot Locker", MODE, 0xFF1E1E1E, "foot locker"),
+        p("JD Sports", MODE, 0xFF1E1E1E, "jd"),
+        p("Louis Motorrad", AUTO, 0xFFE30613, "louis"),
+        p("Little John Bikes", MODE, 0xFF00843D, "little john"),
 
         p("MediaMarkt", TECHNIK, 0xFFDF0000),
         p("Saturn", TECHNIK, 0xFFF26F21),
@@ -342,6 +525,8 @@ object Providers {
         p("Spielwaren Rofu", BUCH, 0xFFE30613, "rofu"),
         p("Hussel", BUCH, 0xFF6B1F2A),
         p("Lindt", BUCH, 0xFF003C71),
+        p("McPaper", BUCH, 0xFFE30613),
+        p("TeeGschwendner", BUCH, 0xFF00843D),
 
         p("McDonald's", ESSEN, 0xFFDA291C, "mcdonald"),
         p("Burger King", ESSEN, 0xFFD62300, "burger king"),
@@ -360,6 +545,12 @@ object Providers {
         p("BackWerk", ESSEN, 0xFFE30613),
         p("Kamps", ESSEN, 0xFF6B3E26),
         p("Ditsch", ESSEN, 0xFFE30613),
+        p("Steinecke", ESSEN, 0xFF6B3E26),
+        p("Le Crobag", ESSEN, 0xFFE30613, "crobag"),
+        p("dean&david", ESSEN, 0xFF6CA22C, "dean"),
+        p("Cafe Extrablatt", ESSEN, 0xFF6B1F2A, "extrablatt"),
+        p("Call a Pizza", ESSEN, 0xFFE30613, "call a pizza"),
+        p("Kochlöffel", ESSEN, 0xFFE30613),
 
         p("Fielmann", FREIZEIT, 0xFF003C7D),
         p("Apollo Optik", FREIZEIT, 0xFF003C7D, "apollo"),
@@ -367,6 +558,13 @@ object Providers {
         p("CinemaxX", FREIZEIT, 0xFF1E1E1E),
         p("UCI Kinowelt", FREIZEIT, 0xFF1E1E1E, "uci"),
         p("Cineplex", FREIZEIT, 0xFFE30613),
+        p("pro optik", FREIZEIT, 0xFFE30613, "pro optik"),
+        p("eyes + more", FREIZEIT, 0xFF1E1E1E, "eyes"),
+        p("McFIT", FREIZEIT, 0xFFFFD500),
+        p("clever fit", FREIZEIT, 0xFFF39200, "clever fit"),
+        p("FitX", FREIZEIT, 0xFFF39200),
+        p("Fitness First", FREIZEIT, 0xFFE30613, "fitness first"),
+        p("EasyFitness", FREIZEIT, 0xFF0082C3),
 
         p("Bibliotheksausweis", SONSTIGES, 0xFF00747A, "bibliothek"),
         p("Fitnessstudio", SONSTIGES, 0xFF1E1E1E, "fitness"),
@@ -391,35 +589,46 @@ object Providers {
     fun byPackage(pkg: String?): Provider? =
         if (pkg.isNullOrBlank()) null else all.firstOrNull { pkg in it.packages }
 
+    /** Alle Vorlagen, deren Name, Filialname oder Zweitname genau so heißt („Netto“ → beide Netto-Ketten). */
+    fun byStoreName(text: String): List<Provider> {
+        val key = norm(text)
+        if (key.isEmpty()) return emptyList()
+        return genau[key].orEmpty()
+    }
+
+    private val genau: Map<String, List<Provider>> by lazy {
+        val m = HashMap<String, MutableList<Provider>>()
+        for (p in all) for (k in (listOf(p.name) + p.storeNames + p.aliases).map { norm(it) }.distinct()) {
+            m.getOrPut(k) { mutableListOf() } += p
+        }
+        m
+    }
+
+    /** „LIDL Plus Karte“ → „LIDL“, „Mein dm“ → „dm“. Bleibt nichts übrig, kommt der ganze Name zurück. */
+    fun ohneFuellwoerter(name: String): String {
+        val rest = name.trim().split(Regex("\\s+")).filter { norm(it) !in FUELLWOERTER && it != "+" && it != "-" && it != "–" }
+        return rest.joinToString(" ").trim(' ', '-', '–', ':', '|').ifBlank { name.trim() }
+    }
+
     /**
      * Findet die Vorlage zu einer Karte – auch wenn sie anders heißt:
-     * exakter Name → Paketname der verknüpften App → Vorlagenname als ganzes Wort im Kartennamen
-     * (z. B. „Mein dm“ → dm, „Maxizoo / Fressnapf“ → Fressnapf Friends, „LIDL Plus Karte“ → Lidl Plus).
+     * exakter Name → Paketname der verknüpften App → Name ohne Zusätze („LIDL Plus Karte“) →
+     * eindeutiger Vorlagenname irgendwo im Kartennamen („Maxizoo / Fressnapf“).
      */
     fun forCard(storeName: String, packageName: String?): Provider? {
         byName(storeName)?.let { return it }
         byPackage(packageName)?.let { return it }
+        byStoreName(storeName).firstOrNull()?.let { return it }
+        byStoreName(ohneFuellwoerter(storeName)).firstOrNull()?.let { return it }
         val words = " " + norm(storeName) + " "
-        return all
-            .flatMap { p -> p.storeNames.map { p to norm(it) } }
-            .filter { (_, key) -> key.length >= 2 && words.contains(" $key ") }
-            .maxByOrNull { (_, key) -> key.length } // längster Treffer gewinnt („Globus Baumarkt“ vor „Globus“)
-            ?.first
+        return genau.entries
+            .filter { (key, _) -> key.length >= 5 && key !in MEHRDEUTIG && words.contains(" $key ") }
+            .maxByOrNull { it.key.length } // längster Treffer gewinnt („Globus Baumarkt“ vor „Globus“)
+            ?.value?.firstOrNull()
     }
 
-    /**
-     * Vergleichsform: klein, ohne Akzente/Umlaute, Satzzeichen als Leerzeichen.
-     * „E-Center“ → „e center“, „McDonald's“ → „mcdonalds“, „Zoo & Co.“ → „zoo & co“.
-     */
-    fun norm(input: String): String =
-        java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFKD)
-            .replace(Regex("\\p{M}"), "")
-            .lowercase(java.util.Locale.ROOT)
-            .replace("ß", "ss")
-            .replace(Regex("[’'`´]"), "")
-            .replace("…", " ")
-            .replace(Regex("[^\\p{L}\\d&]+"), " ")
-            .trim()
+    /** Vergleichsform, siehe [de.privat.kartenfach.filialen.Texte.norm]. */
+    fun norm(input: String): String = de.privat.kartenfach.filialen.Texte.norm(input)
 
     /** Suchwort für die Original-App eines Geschäfts. */
     fun appKeyFor(storeName: String): String =

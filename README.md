@@ -5,6 +5,16 @@
 
 Alle Kundenkarten und Händler-Apps (PAYBACK, EDEKA, dm, Fressnapf …) an einem Ort – ohne Internet und ohne Konto.
 
+## Neu in Version 0.13.0 – Filialerkennung komplett neu
+
+- **Alle Filialen Deutschlands sind eingebaut** (rund 660.000 Orte aus OpenStreetMap, 8,5 MB). Kein Bundesland-Download und keine Online-Suche mehr. Ein GitHub-Job (`filialdaten.yml`, `tools/filialdaten/`) bereitet sie jeden Monat neu auf, die App holt sie sich im WLAN selbst.
+- **Zuordnung mit Geschäftsart:** „Adler“ findet Mode und keine Adler-Apotheke, „Müller“ keine Bäckerei. Beide Netto-Ketten sind getrennt. Tankstellenkarten (Aral, Shell …) finden jetzt ihre Tankstellen, DB BahnBonus jeden Bahnhof, PAYBACK seine Partner.
+- **Ortung:** zuerst Google-Ortungsdienst, sonst Android (GPS + Netzwerk). Läuft mit, solange die App offen ist. Nach-unten-ziehen misst wirklich neu.
+- **Entfernung bis zur Hauswand** statt bis zur Gebäudemitte; die Ungenauigkeit der Ortung wird eingerechnet; Standardradius 300 m.
+- **Startseite** zeigt bei jeder Karte die nächste Filiale und unter dem Suchfeld, wie genau der Standort ist. Fehlt etwas (Berechtigung, Standort aus), genügt ein Tipp.
+- **Editor:** zeigt sofort, welche Filialen gefunden werden; mit „Name am Laden“ lässt sich das korrigieren.
+- **Tests** mit echten Filialdaten (`FilialTest.kt`) laufen bei jedem Bau.
+
 ## Automatische Updates über GitHub (ab 0.12.0)
 
 Der Code liegt in **github.com/Husten123/bonusbuddy**. GitHub baut die App selbst (`.github/workflows/build.yml`):

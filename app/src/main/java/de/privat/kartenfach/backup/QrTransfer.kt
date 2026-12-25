@@ -43,6 +43,7 @@ object QrTransfer {
             c.kind?.let { o.put("d", it) }
             c.expiresAt?.let { o.put("e", it) }
             c.poiType?.let { o.put("o", it) }
+            c.storeQuery?.let { o.put("q", it) }
             c.totpSecret?.let { o.put("s", it) }
             if (c.favorite) o.put("v", 1)
             val own = places.filter { it.cardId == c.id && !it.automatic }
@@ -124,6 +125,7 @@ object QrTransfer {
                 kind = if (o.has("d")) o.getString("d") else null,
                 expiresAt = if (o.has("e")) o.getLong("e") else null,
                 poiType = if (o.has("o")) o.getString("o") else null,
+                storeQuery = if (o.has("q")) o.getString("q") else null,
                 totpSecret = if (o.has("s")) o.getString("s") else null,
                 position = ++maxPos,
             )
