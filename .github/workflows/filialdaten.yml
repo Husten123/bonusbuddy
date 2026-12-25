@@ -33,15 +33,14 @@ jobs:
           ls -la de.osm.pbf
           osmium tags-filter -O -o f.osm.pbf de.osm.pbf \
             nwr/shop \
-            nwr/amenity=fuel,fast_food,restaurant,cafe,ice_cream,cinema,pharmacy,library,car_rental,car_wash,post_office \
-            nwr/leisure=fitness_centre,water_park,sports_centre,bowling_alley,trampoline_park,escape_game \
+            nwr/amenity=fuel,fast_food,restaurant,cafe,ice_cream,cinema,pharmacy,library,car_rental,car_wash \
+            nwr/leisure=fitness_centre,water_park,bowling_alley,trampoline_park \
             nwr/tourism=zoo,theme_park,aquarium \
             nwr/railway=station,halt
           rm de.osm.pbf; ls -la f.osm.pbf
-      - name: Tabelle erzeugen
+      - name: Aufbereiten
         run: |
-          mkdir out
-          osmium export -f geojsonseq --geometry-types=point,polygon,linestring f.osm.pbf 2>/dev/null | python3 tools/filialdaten/extract.py out/roh.tsv.gz
+          osmium export -f geojsonseq --geometry-types=point,polygon f.osm.pbf 2>/dev/null | python3 tools/filialdaten/aufbereiten.py out
           ls -la out
       - name: Im Branch „daten“ ablegen
         run: |
