@@ -1,0 +1,84 @@
+8
+
+
+== Standort noch aus
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+!! „Tippe hier“ nicht gefunden
+!! „While using the app“ nicht gefunden
+!! „Only this time“ nicht gefunden
+
+== Markt Wittenberg
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+
+== Parkplatz Lidl Dessauer Straße
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+
+== Vor Takko Lerchenbergstraße
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+
+== In Takko
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+
+== Teucheler Weg (dm)
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+
+== Hauptbahnhof
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+
+== nach dem Ziehen
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+!! „Einstellungen“ nicht gefunden
+
+== Einstellungen
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+!! „Filial-Check“ nicht gefunden
+!! „Filial-Check“ nicht gefunden
+
+== Filial-Check
+Update verfügbar | Version 0.13.0-test ist da (du hast 0.13.0-test). | Was ist neu: | • Alle Filialen Deutschlands sind jetzt in der App, kein Download mehr nötig
+• Lidl, Takko, Aral und viele andere werden erkannt, sobald du dort bist
+• Genaue Ortung, die mitläuft, solange die App offen ist
+• Jede Karte zeigt die nächste Filiale
+• Nach unten ziehen misst den Standort wirklich neu | Später | Aktualisieren
+
+== Karte bearbeiten
+Close sheet | Drag handle | T | Takko Fashion | Favorit | Bearbeiten | Barcode Code 128 | 12345678
+
+== Abstürze
+keine
