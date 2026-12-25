@@ -17,6 +17,8 @@ Alle Kundenkarten und Händler-Apps (PAYBACK, EDEKA, dm, Fressnapf …) an einem
 
 ## Automatische Updates über GitHub (ab 0.12.0)
 
+> Solange die beiden Secrets unten fehlen, legt GitHub nur eine unsignierte Rohfassung im Branch `bau` ab. Signiert wird dann von Hand, und die fertigen APKs samt `update.json` liegen im Branch `apk`. Die App schaut an beiden Stellen nach.
+
 Der Code liegt in **github.com/Husten123/bonusbuddy**. GitHub baut die App selbst (`.github/workflows/build.yml`):
 
 - **Jeder Push auf `main`** → neue **Testversion** („BonusBuddy Test“) unter dem Vorab-Release `test`.

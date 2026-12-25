@@ -88,10 +88,8 @@ fun UpdateDialog(release: Updater.Release, onDismiss: () -> Unit) {
             ) { Text("Aktualisieren") }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = {
-                Updater.skip(context, release)
-                onDismiss()
-            }) { Text("Später") }
+            // „Später“ heißt später: beim nächsten Start (frühestens nach 6 Stunden) wird wieder gefragt
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Später") }
         },
     )
 }

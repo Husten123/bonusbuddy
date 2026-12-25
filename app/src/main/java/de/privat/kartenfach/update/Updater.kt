@@ -31,7 +31,6 @@ object Updater {
     const val REPO = "Husten123/bonusbuddy"
     private const val PREFS = "updater"
     private const val KEY_LAST_CHECK = "last_check"
-    private const val KEY_SKIPPED = "skipped_code"
     private const val KEY_AUTO = "auto"
     private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L // höchstens alle 6 Stunden automatisch
 
@@ -62,19 +61,15 @@ object Updater {
     fun isAutoEnabled(context: Context) = prefs(context).getBoolean(KEY_AUTO, true)
     fun setAutoEnabled(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_AUTO, on).apply()
 
-    /** Automatische Prüfung beim Start: höchstens alle 6 Stunden, übersprungene Versionen werden nicht erneut angeboten. */
+    /** Automatische Prüfung beim Start: höchstens alle 6 Stunden. */
     suspend fun autoCheck(context: Context): Release? {
         if (!isAutoEnabled(context)) return null
         val p = prefs(context)
         val now = System.currentTimeMillis()
         if (now - p.getLong(KEY_LAST_CHECK, 0) < CHECK_INTERVAL_MS) return null
         p.edit().putLong(KEY_LAST_CHECK, now).apply()
-        val result = check() as? Check.Available ?: return null
-        return result.release.takeIf { it.versionCode != p.getInt(KEY_SKIPPED, -1) }
+        return (check() as? Check.Available)?.release
     }
-
-    fun skip(context: Context, release: Release) =
-        prefs(context).edit().putInt(KEY_SKIPPED, release.versionCode).apply()
 
     /** Fragt GitHub nach der neuesten Version. */
     suspend fun check(): Check = withContext(Dispatchers.IO) {
