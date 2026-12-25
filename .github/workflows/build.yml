@@ -10,7 +10,7 @@ name: APK bauen
 on:
   push:
     branches: [main]
-    paths-ignore: ["tools/**", ".github/workflows/filialdaten.yml", "**.md"]
+    paths-ignore: ["tools/**", ".github/workflows/updatetest.yml", ".github/workflows/probelauf.yml", ".github/workflows/filialdaten.yml", "**.md"]
   workflow_dispatch:
 
 permissions:
