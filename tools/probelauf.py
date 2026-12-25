@@ -22,11 +22,18 @@ def tippe(t):
         if t in s: sh(f"input tap {(b[0]+b[2])//2} {(b[1]+b[3])//2}"); time.sleep(2); return True
     log(f"!! „{t}“ nicht gefunden"); return False
 def log(s): print(s, flush=True); bericht.append(s)
-def zeige(titel, n): log(f"\n== {titel}"); log(" | ".join(s for s, _ in texte() if s.strip())); bild(n)
+def zeige(titel, n):
+    if any("responding" in s for s, _ in texte()): tippe("Wait"); time.sleep(4)
+    log(f"\n== {titel}"); log(" | ".join(s for s, _ in texte() if s.strip())); bild(n)
 
 adb("root"); time.sleep(4); adb("wait-for-device")
 print(subprocess.run(["adb", "install", "-r", APK], capture_output=True, text=True).stdout)
-sh("settings put secure location_mode 3")
+sh("settings put secure location_mode 3"); sh("settings put global hide_error_dialogs 1"); sh("settings put system screen_off_timeout 1800000")
+time.sleep(45)  # dem frisch gestarteten Emulator Zeit geben
+sh("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+for _ in range(3):
+    if not any("responding" in s for s, _b in texte()): break
+    tippe("Wait"); time.sleep(8)
 sh(f"am start -W -n {START}"); time.sleep(12); bild("0-start"); sh(f"am force-stop {PAKET}")
 KARTEN = [("Lidl Plus", "0xFF0050AA"), ("Takko Fashion", "0xFF6B2D5C"), ("Kaufland", "0xFFE10915"), ("PAYBACK", "0xFF0046AA"), ("Mein dm", "0xFF002878"),
           ("DB BahnBonus", "0xFFEC0016"), ("Aral", "0xFF0063AF"), ("Fitnessstudio", "0xFF1E1E1E")]
