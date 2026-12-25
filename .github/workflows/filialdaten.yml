@@ -1,0 +1,53 @@
+# Bereitet die Filialen von ganz Deutschland aus OpenStreetMap auf (Geofabrik-Auszug).
+# Das Ergebnis liegt im Branch „daten“ und wird von der App als Offline-Filialdaten genutzt.
+# Läuft am 3. jedes Monats, auf Knopfdruck und wenn sich das Werkzeug ändert.
+name: Filialdaten
+
+on:
+  schedule:
+    - cron: "17 3 3 * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tools/filialdaten/**", ".github/workflows/filialdaten.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: filialdaten
+  cancel-in-progress: true
+
+jobs:
+  daten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeuge
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Deutschland-Auszug laden und filtern
+        run: |
+          df -h . | tail -1
+          curl -sSfL --retry 3 -o de.osm.pbf https://download.geofabrik.de/europe/germany-latest.osm.pbf
+          ls -la de.osm.pbf
+          osmium tags-filter -O -o f.osm.pbf de.osm.pbf \
+            nwr/shop \
+            nwr/amenity=fuel,fast_food,restaurant,cafe,ice_cream,cinema,pharmacy,library,car_rental,car_wash,post_office \
+            nwr/leisure=fitness_centre,water_park,sports_centre,bowling_alley,trampoline_park,escape_game \
+            nwr/tourism=zoo,theme_park,aquarium \
+            nwr/railway=station,halt
+          rm de.osm.pbf; ls -la f.osm.pbf
+      - name: Tabelle erzeugen
+        run: |
+          mkdir out
+          osmium export -f geojsonseq --geometry-types=point,polygon,linestring f.osm.pbf 2>/dev/null | python3 tools/filialdaten/extract.py out/roh.tsv.gz
+          ls -la out
+      - name: Im Branch „daten“ ablegen
+        run: |
+          cd out
+          git init -q -b daten
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Filialdaten $(date +%F) – (c) OpenStreetMap-Mitwirkende, ODbL"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" daten
