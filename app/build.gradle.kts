@@ -61,6 +61,8 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // Nur Handy-Prozessoren – spart rund ein Drittel (x86 braucht nur der Emulator, dort läuft die Debug-Version)
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             signingConfig = if (hasKey) signingConfigs.getByName("bonusbuddy") else signingConfigs.getByName("debug")
         }
     }
