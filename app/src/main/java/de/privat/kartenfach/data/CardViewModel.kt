@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Eine Karte, wie sie auf der Startseite erscheint – mit Entfernung zur nächsten Filiale. */
-data class ShownCard(val card: Card, val distance: Double? = null, val ort: String? = null)
+data class ShownCard(val card: Card, val distance: Double? = null, val ort: String? = null, val rang: Double = distance ?: Double.MAX_VALUE)
 
 data class HomeSectionData(val key: SectionKey, val cards: List<ShownCard>)
 
@@ -182,18 +182,18 @@ class CardViewModel(app: Application) : AndroidViewModel(app) {
                     f.daten.naechste(f.nummern, loc.latitude, loc.longitude, 1).firstOrNull()?.let {
                         // Bei PAYBACK & Co. ist wichtiger, bei welchem Partner man steht
                         val wo = if (f.zuordnung.vorlage?.partner?.isNotEmpty() == true) it.name else it.strasse
-                        best = ShownCard(c, it.meter, wo.ifBlank { null })
+                        best = ShownCard(c, it.meter, wo.ifBlank { null }, it.rang)
                     }
                 }
                 eigene[c.id].orEmpty().forEach { p ->
                     val m = distanceMeters(loc.latitude, loc.longitude, p.lat, p.lon)
-                    if (m < (best?.distance ?: Double.MAX_VALUE)) best = ShownCard(c, m, p.label.ifBlank { null })
+                    if (m < (best?.distance ?: Double.MAX_VALUE)) best = ShownCard(c, m, p.label.ifBlank { null }, if (m >= 20) 20 + m else m / 40)
                 }
                 best?.takeIf { (it.distance ?: 0.0) <= ANZEIGE_BIS_M }?.let { naehe[c.id] = it }
             }
         }
         val grenze = erkennungsGrenze(s, loc)
-        val nearby = active.mapNotNull { naehe[it.id] }.filter { it.distance!! <= grenze }.sortedBy { it.distance }
+        val nearby = active.mapNotNull { naehe[it.id] }.filter { it.distance!! <= grenze }.sortedBy { it.rang }
 
         val sections = s.sections.filter { it.visible }.mapNotNull { section ->
             val list = when (section.key) {

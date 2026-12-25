@@ -39,7 +39,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: python3 tools/probelauf.py app/build/outputs/apk/probe/debug/app-probe-debug.apk bilder "Parkplatz Lidl Dessauer Straße;4-lidl;51.86580;12.62665" "Vor Takko Lerchenbergstraße;5-takko;51.87975;12.66530" "Teucheler Weg (dm);5b-dm;51.88050;12.65080" "Hauptbahnhof;6-bahnhof;51.86730;12.66180"
+          script: python3 tools/probelauf.py app/build/outputs/apk/probe/debug/app-probe-debug.apk bilder "Parkplatz Lidl Dessauer Straße;4-lidl;51.86580;12.62665" "Vor Takko Lerchenbergstraße;5-takko;51.87975;12.66530" "In Takko;5c-in-takko;51.88015;12.66573" "Teucheler Weg (dm);5b-dm;51.88050;12.65080" "Hauptbahnhof;6-bahnhof;51.86730;12.66180"
       - name: Ablegen
         if: always()
         run: |

@@ -52,6 +52,16 @@ class FilialTest {
         assertTrue(lidl.all { it.meter < 3_000 })
     }
 
+    /** Takko und Kaufland teilen sich eine Wand: Wer bei Takko steht, bekommt Takko zuerst – und umgekehrt. */
+    @Test fun nachbarlaeden() {
+        fun vorn(lat: Double, lon: Double) = listOf("Takko Fashion", "Kaufland", "KiK", "Deichmann")
+            .minByOrNull { daten.naechste(treffer(it), lat, lon, 1).first().rang }
+        for (k in listOf("Takko Fashion", "Kaufland", "KiK", "Deichmann")) {
+            val o = daten.naechste(treffer(k), 51.8800, 12.6655, 1).first()
+            assertEquals(k, vorn(o.lat, o.lon))
+        }
+    }
+
     @Test fun jedeVorlageFindetFilialen() {
         val ohne = setOf("Miles & More", "Yves Rocher", "SHOP APOTHEKE", "Apotheken-Kundenkarte", "Weltbild", "bonprix")
         for (p in Providers.all) {

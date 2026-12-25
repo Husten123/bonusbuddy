@@ -60,7 +60,7 @@ object Regeln {
             val regeln = vorlagenRegeln(vorlage)
             val text = when {
                 vorlage.allePlaetze == "railway" -> "alle Bahnhöfe"
-                vorlage.partner.isNotEmpty() -> "Partner: " + vorlage.partner.joinToString(", ")
+                vorlage.partner.isNotEmpty() -> vorlage.partner.joinToString(", ")
                 else -> vorlage.storeNames.joinToString(", ")
             }
             return Zuordnung(regeln, text, vorlage)

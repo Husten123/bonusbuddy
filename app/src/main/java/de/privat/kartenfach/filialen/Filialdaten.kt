@@ -23,6 +23,11 @@ data class Ort(
     val lon: Double,
     /** Entfernung bis zum Gebäuderand in Metern (0 = man steht davor oder drin). */
     val meter: Double,
+    /**
+     * Reihenfolge, wenn mehrere Läden in Frage kommen. Ab 20 m zählt die Entfernung. Näher dran – etwa wenn sich zwei
+     * Läden eine Wand teilen – gewinnt der, in dessen Mitte man eher steht (Takko neben dem großen Kaufland).
+     */
+    val rang: Double = meter,
 )
 
 /**
@@ -133,15 +138,21 @@ class Filialdaten private constructor(
     fun entfernung(nr: Int, vonLat: Double, vonLon: Double): Double =
         max(0.0, meter(vonLat, vonLon, lat[nr] / 1e5, lon[nr] / 1e5) - (rand[nr].toInt() and 0xFF))
 
-    fun ort(nr: Int, vonLat: Double, vonLon: Double): Ort = Ort(
+    fun ort(nr: Int, vonLat: Double, vonLon: Double): Ort {
+        val meter = entfernung(nr, vonLat, vonLon)
+        val halb = rand[nr].toInt() and 0xFF
+        val rang = if (meter >= 20) 20 + meter else meter(vonLat, vonLon, lat[nr] / 1e5, lon[nr] / 1e5) / (halb + 20)
+        return Ort(
         name = text(sorteName[sorte[nr]]),
         marke = text(sorteMarke[sorte[nr]]),
         art = arten[sorteArt[sorte[nr]]],
         strasse = text(strasse[nr]),
         lat = lat[nr] / 1e5,
         lon = lon[nr] / 1e5,
-        meter = entfernung(nr, vonLat, vonLon),
-    )
+        meter = meter,
+        rang = rang,
+        )
+    }
 
     /** Die [max] nächsten der angegebenen Orte. */
     fun naechste(nummern: IntArray, vonLat: Double, vonLon: Double, max: Int = 1): List<Ort> {
